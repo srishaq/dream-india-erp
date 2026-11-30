@@ -95,6 +95,31 @@ const day = (k) => new Date(Date.now() + 5.5 * 3600e3 + k * 864e5).toISOString()
     const t = await api('/api/accounts', { action: 'pdc-template' }); assert.ok(t.data);
   });
 
+
+  await step('a cheque split over several heads in Payments Out clears as one; cleared cheques leave the type tabs; a repeated invoice is flagged', async () => {
+    await api('/api/accounts', { action: 'save', reg: 'pdc', data: { pdc_type: 'Purchase', purpose: 'RMC (ready-mix concrete)', issued_to: 'Test Split RMC', amount: 30000, bank: 'Other Bank 1111', due_date: day(4) } });
+    let r = await api('/api/accounts?reg=pdc&filter=pdcPurchase&q=Test Split');
+    assert.equal(r.rows.length, 1, 'still to clear: on the Purchase tab');
+    await db.q("insert into acc_payments (book, ref_id, txn_date, bank, amount, description) values ('signature', 'P-T9/1', $1, 'Other Bank 1111', 20000, 'Test Split RMC'), ('signature', 'P-T9/2', $1, 'Other Bank 1111', 10000, 'Test Split RMC')", [day(4)]);
+    r = await api('/api/accounts?reg=pdc&filter=pdcPurchase&q=Test Split');
+    assert.equal(r.rows.length, 0, 'cleared by the two parts together, so off the Purchase tab');
+    r = await api('/api/accounts?reg=pdc&filter=pdcCleared&q=Test Split');
+    assert.equal(r.rows.length, 1); assert.match(r.rows[0].cleared, /P-T9/);
+    for (let i = 0; i < 2; i++) await api('/api/accounts', { action: 'save', reg: 'pdc', data: { pdc_type: 'Purchase', purpose: 'RMC (ready-mix concrete)', issued_to: 'Test Twice LLP', invoice_no: 'TW-1', amount: 5000, bank: 'Test Bank 8650', cheque_no: '778899', due_date: day(9) } });
+    r = await api('/api/accounts?reg=pdc&filter=&q=Test Twice');
+    assert.equal(r.rows.filter((x) => x.state === 'Duplicate?').length, 1);
+  });
+
+  await step('a debit note is linked to the Payment Out (and invoice) it was adjusted in', async () => {
+    await db.q("insert into acc_journals (book, ref_id, txn_date, vch_type, vch_no, ledger, debit, amount, narration) values ('signature', 'J-DN1', $1, 'Debit Note', '1', 'TEST SUPPLIER LTD', 1180, 1180, 'Agst Inv 55'), ('signature', 'J-DN1', $1, 'Debit Note', '1', 'Purchase', null, -1000, '')", [day(-3)]);
+    const L = await api('/api/accounts?view=lists');
+    const opt = (L.lists.debitNote || []).find((x) => x.startsWith('J-DN1 · TEST SUPPLIER LTD'));
+    assert.ok(opt, 'the debit note is on the dropdown');
+    const s = await api('/api/accounts', { action: 'save', reg: 'payments', data: { txn_date: day(-1), bank: 'Test Bank 8650', amount: 10620, payee: 'TEST SUPPLIER LTD', bill_no: 'INV-55', debit_note: opt } });
+    assert.equal(s.status, 200, s.error);
+    const nt = await api('/api/accounts?reg=notes&filter=&q=TEST SUPPLIER');
+    assert.match(nt.rows.find((x) => x.ledger === 'TEST SUPPLIER LTD').adjusted_in, /invoice INV-55/);
+  });
   console.log(`PDC: ${n} checks passed.`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
