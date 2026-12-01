@@ -1548,12 +1548,13 @@
     if (live && can('demand.raise')) primary.push('<button class="ghost" id="ffLetter">Demand letter</button>');
     if (live && can('ledger.view')) more.push(`<a href="#/statement/${b.id}">Statement of account (print)</a>`);
     if (live && !b.registration_date && can('booking.create')) more.push('<button id="register">Record agreement and registration</button>');
+    if (['active', 'pending'].includes(b.status) && can('buyer.kyc')) more.push('<button id="editContacts2">Edit buyer contact details</button>');
     if (['active', 'pending'].includes(b.status) && can('booking.approve')) more.push('<button id="editBk" title="Only Head CRM can change a booking; every change is kept in the audit log">Edit booking or buyer details</button>');
     if (live && !b.cancel_requested_at && !b.transfer_requested_at && can('booking.create')) more.push('<button id="trReq">Transfer to another flat</button>', '<button id="cancelReq" class="bad-t">Request cancellation</button>');
     const statusPill = { pending: '<span class="pill">waiting for approval</span>', active: '<span class="pill good">active</span>', cancelled: '<span class="pill bad">cancelled</span>', rejected: '<span class="pill bad">rejected</span>', transferred: '<span class="pill grey">transferred</span>' }[b.status] || '';
     const tel = (p) => String(p || '').replace(/\D/g, '').slice(-10);
     const contact = (a) => { const m = tel(a.phone), ok = /^[6-9]\d{9}$/.test(m);
-      return `<div class="ff-person"><b>${esc(a.name)}</b><span class="ff-icons">${ok ? `<a class="ic ic-call" href="tel:+91${m}" title="Call ${esc(m)}" aria-label="Call ${esc(m)}">${IC.call}</a><a class="ic ic-wa" href="https://wa.me/91${m}" target="_blank" rel="noopener" title="WhatsApp ${esc(m)}" aria-label="WhatsApp ${esc(m)}">${IC.wa}</a>` : a.phone ? `<span class="small muted">${esc(a.phone)}</span>` : '<span class="small muted">no mobile</span>'}${a.email && a.email !== '(hidden)' ? `<a class="ic ic-mail" href="mailto:${esc(a.email)}" title="Email ${esc(a.email)}" aria-label="Email ${esc(a.email)}">${IC.mail}</a>` : ''}</span></div>`; };
+      return `<div class="ff-person"><b>${esc(a.name)}</b><span class="ff-icons">${ok ? `<a class="ic ic-call" href="tel:+91${m}" title="Call ${esc(m)}" aria-label="Call ${esc(m)}">${IC.call}</a><a class="ic ic-wa" href="https://wa.me/91${m}" target="_blank" rel="noopener" title="WhatsApp ${esc(m)}" aria-label="WhatsApp ${esc(m)}">${IC.wa}</a>` : a.phone ? `<span class="small muted">${esc(a.phone)}</span>` : (can('buyer.kyc') && ['active', 'pending'].includes(b.status) ? '<button type="button" class="linkish small addMob">+ add mobile</button>' : '<span class="small muted">no mobile</span>')}${a.email && a.email !== '(hidden)' ? `<a class="ic ic-mail" href="mailto:${esc(a.email)}" title="Email ${esc(a.email)}" aria-label="Email ${esc(a.email)}">${IC.mail}</a>` : ''}</span></div>`; };
     const TABS = [['overview', 'Overview'], ['payments', 'Payments'], ['calls', 'Calls & follow-ups'], ['messages', 'Messages'], ['documents', 'Documents'], ['history', 'History']];
     const qTab = (location.hash.split('?')[1] || '').match(/tab=(\w+)/);
     let tab = qTab && TABS.some(([k]) => k === qTab[1]) ? qTab[1] : 'overview';
@@ -1604,7 +1605,8 @@
             <tr><th>Registration appointment</th><td>${fmtD(b.registration_appointment)}</td></tr><tr><th>Bank NOC</th><td>${fmtD(b.bank_noc_date)}</td></tr>
             <tr><th>Possession</th><td>${fmtD(b.possession_date)}</td></tr><tr><th>Follow-up tag</th><td>${esc(b.crm_status || '—')}</td></tr></table></div>
           <div class="panel"><h2>Buyers</h2>${d.applicants.map((a) => `<p><b>${esc(a.name)}</b><br><span class="muted">PAN ${esc(a.pan || '—')} · Aadhaar ${esc(a.aadhaar || '—')}<br>${esc(a.phone || '')} ${esc(a.email || '')}<br>${esc(a.address || '')}</span></p>`).join('')}
-            ${can('booking.approve') ? '' : '<p class="small muted">To change a buyer\'s details, ask Head CRM (Edit booking).</p>'}</div>
+            ${can('buyer.kyc') && ['active', 'pending'].includes(b.status) ? '<button class="ghost small" id="editContacts">Edit mobile, email, Aadhaar, PAN</button>' : ''}
+            ${can('booking.approve') ? '' : '<p class="small muted">A change of name or applicant goes to Head CRM (Edit booking).</p>'}</div>
         </div>
       </section>
       <section class="ff-pane" data-pane="payments"><h2 class="ff-sec">Payments</h2>
@@ -1753,6 +1755,24 @@
     if ($('#trOk')) $('#trOk').onclick = async () => { if (!confirm('Approve the transfer? This booking becomes Transferred, a new booking is made on the new flat with the same buyers, and the demands are raised there.')) return;
       try { const r = await api('/api/bookings', { action: 'transfer-approve', id: b.id }); toast(`Transferred. ${r.receiptsMoved} receipt(s) moved; Accounts has been told in Dream Chat.`); go(`#/booking/${r.newBooking}`); } catch (e) { alert(e.message); } };
     if ($('#trNo')) $('#trNo').onclick = () => { const r = prompt('Reason for rejecting the transfer:'); if (r !== null) act({ action: 'transfer-reject', reason: r }, 'Transfer rejected.'); };
+    // CRM staff: the buyers' mobile, email, Aadhaar, PAN and address (names and applicants stay with Head CRM)
+    const editContacts = () => {
+      const row = (a, i) => `<fieldset class="appl"><legend>${esc(a.name || 'Applicant ' + (i + 1))}</legend>
+        <div class="row"><div><label>Mobile</label><input name="p${i}_phone" inputmode="tel" value="${esc(a.phone || '')}" placeholder="10-digit mobile"></div><div><label>Email</label><input name="p${i}_email" type="email" value="${esc(a.email || '')}"></div></div>
+        <div class="row"><div><label>Aadhaar</label><input name="p${i}_aadhaar" inputmode="numeric" maxlength="14" value="${esc(a.aadhaar || '')}" placeholder="12 digits"></div><div><label>PAN</label><input name="p${i}_pan" maxlength="10" value="${esc(a.pan || '')}" placeholder="ABCDE1234F" style="text-transform:uppercase"></div></div>
+        <label>Address</label><input name="p${i}_address" value="${esc(a.address || '')}"></fieldset>`;
+      dialog(`<h2>Buyer contact details · ${esc(d.unit.unit_no)}</h2>
+        <p class="muted small">Add or correct the mobile, email, Aadhaar, PAN and address. Every change is kept in the history with the old value. To change a name or add an applicant, ask Head CRM.</p>
+        ${d.applicants.map(row).join('')}`,
+      async (x) => {
+        const people = d.applicants.map((a, i) => ({ phone: x[`p${i}_phone`], email: x[`p${i}_email`], aadhaar: x[`p${i}_aadhaar`], pan: x[`p${i}_pan`], address: x[`p${i}_address`] }));
+        await api('/api/bookings', { action: 'contacts', id: b.id, people });
+        toast('Buyer details saved.'); reload()();
+      });
+    };
+    if ($('#editContacts')) $('#editContacts').onclick = editContacts;
+    if ($('#editContacts2')) $('#editContacts2').onclick = editContacts;
+    document.querySelectorAll('.addMob').forEach((x) => (x.onclick = editContacts));
     if ($('#editBk')) $('#editBk').onclick = async () => {
       const kyc = can('buyer.kyc');
       const cpHtml = await cpFields(b);
@@ -1782,7 +1802,7 @@
           if (ap.map(sig).join('#') !== d.applicants.map(sig).join('#')) body.applicants = ap;
         }
         const r = await api('/api/bookings', body);
-        toast(`${r.changed.length || (body.applicants && !r.pendingApproval) ? `Saved: ${r.changed.length ? r.changed.length + ' field(s) changed' : 'buyer details updated'}${r.demandsReworked ? `, ${r.demandsReworked} demand(s) re-worked` : ''}. ` : ''}${r.pendingApproval ? 'The agreement value / buyer name change is sent to Rafi Sir and Sameer for approval; it is made once approved.' : ''}`);
+        toast(`${r.changed.length || (body.applicants && !r.pendingApproval) ? `Saved: ${r.changed.length ? r.changed.length + ' field(s) changed' : 'buyer details updated'}${r.demandsReworked ? `, ${r.demandsReworked} demand(s) re-worked` : ''}. ` : ''}${r.pendingApproval ? (body.agreementValue != null && !body.applicants ? 'The new agreement value is sent to Mubeen for approval (he gets an email); it is made once he approves.' : 'The agreement value / buyer name change is sent for approval (the agreement value to Mubeen, a name to Rafi Sir and Sameer); it is made once approved.') : ''}`);
         bookingPage(id);
       });
       dl.classList.add('wide');

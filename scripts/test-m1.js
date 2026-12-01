@@ -88,6 +88,29 @@ const n = (v) => Number(v);
     assert.equal(r.demands.length, 1); assert.equal(n(r.demands[0].amount), 485750); assert.equal(n(r.demands[0].gst), 24287.5);
     assert.equal(r.applicants[0].pan, 'ABCDE1234F'); // Head CRM may see KYC
   });
+  await step('CRM adds and corrects the buyer\'s mobile, email, Aadhaar and PAN; names stay with Head CRM; Accounts cannot', async () => {
+    const db = require('../lib/db'); const was = await db.one('select y.* from booking_applicants ap join buyers y on y.id = ap.buyer_id where ap.booking_id = $1 order by ap.seq limit 1', [b1]);
+    const r = await crm('/api/bookings', { action: 'contacts', id: b1, people: [{ phone: '98200 12345', email: 'Buyer.One@Example.com', aadhaar: '1234 5678 9012', pan: 'abcde1234f', address: 'Andheri' }] });
+    assert.equal(r.status, 200, r.error);
+    assert.equal(r.applicants[0].phone, '9820012345'); assert.equal(r.applicants[0].email, 'buyer.one@example.com'); assert.equal(r.applicants[0].aadhaar, '123456789012');
+    assert.equal((await crm('/api/bookings', { action: 'contacts', id: b1, people: [{ phone: '12345' }] })).status, 400, 'a bad mobile is refused');
+    assert.equal((await crm('/api/bookings', { action: 'contacts', id: b1, people: [{ phone: '9820012345', aadhaar: '1234', pan: 'ABCDE1234F' }] })).status, 400, 'a bad Aadhaar is refused');
+    assert.equal((await acc('/api/bookings', { action: 'contacts', id: b1, people: [{ phone: '9820099999' }] })).status, 403);
+    await db.q('update buyers set phone = $2, email = $3, aadhaar = $4, pan = $5, address = $6 where id = $1', [was.id, was.phone, was.email, was.aadhaar, was.pan, was.address]); // as it was, for the checks below
+  });
+  await step('Head CRM changes the agreement value: it waits for Mubeen, who is emailed, and is made once approved', async () => {
+    const C = require('../lib/changes'), db = require('../lib/db');
+    assert.deepEqual(C.NOTIFY['booking-av'], ['mubeen']);
+    await db.q("insert into users (name, username, role, password_hash, email, all_projects) values ('Mubeen', 'mubeen', 'admin', 'x', 'mubeen@example.com', true) on conflict (username) do update set email = excluded.email");
+    assert.deepEqual((await C.notifyList('booking-av')).map((x) => x.username), ['mubeen']);
+    assert.ok((await C.notifyList('receipt')).every((x) => x.username !== 'nobody'));
+    const before = n((await headcrm(`/api/bookings?id=${b1}`)).booking.agreement_value);
+    const r = await headcrm('/api/bookings', { action: 'edit', id: b1, agreementValue: before + 100000, reason: 'Corrected after registration' });
+    assert.equal(r.status, 200, r.error); assert.equal(r.pendingApproval, 1);
+    assert.equal(n(r.booking.agreement_value), before, 'not changed yet');
+    const rq = (await db.one("select id from change_requests where kind = 'booking-av' and booking_id = $1 and status = 'pending' order by id desc limit 1", [b1]));
+    assert.equal((await admin('/api/changes', { action: 'decide', id: rq.id, approve: false, note: 'test' })).ok, true); // undone, so the money checks below are unchanged
+  });
   await step('Accounts sees KYC masked', async () => {
     const r = await acc(`/api/bookings?id=${b1}`); assert.equal(r.status, 200); assert.match(r.applicants[0].pan, /^•+234F$/);
   });

@@ -234,6 +234,39 @@ module.exports = route({
 
     // Changes to a booking after it was entered: only Head CRM (or Management / Admin), with a reason, every field's old
     // and new value in the audit log. A new agreement value or GST rate re-works the demands already raised.
+    // CRM staff keep the buyers' contact and KYC details up to date (Rafi Sir, 1 Dec 2026): mobile, email, Aadhaar, PAN and
+    // address of the applicants already on the booking. Names, applicants and the money stay with Head CRM (Edit booking).
+    if (b.action === 'contacts') {
+      if (!has(u, 'buyer.kyc')) throw fail(403, 'Your role cannot change buyer details.');
+      if (!['active', 'pending'].includes(bk.status)) throw fail(409, 'Only an active or pending booking can be changed.');
+      const ex = await db.q('select ap.seq, y.* from booking_applicants ap join buyers y on y.id = ap.buyer_id where ap.booking_id = $1 order by ap.seq', [bk.id]);
+      const list = Array.isArray(b.people) ? b.people.slice(0, ex.length) : [];
+      const FIELDS = ['phone', 'email', 'aadhaar', 'pan', 'address'];
+      const plan = [];
+      list.forEach((a, i) => {
+        const e = ex[i]; if (!e || !a) return;
+        const v = { phone: str(a.phone, 20).replace(/[\s-]/g, '') || null, email: str(a.email, 120).toLowerCase() || null, aadhaar: str(a.aadhaar, 14).replace(/\s/g, '') || null,
+          pan: str(a.pan, 10).toUpperCase() || null, address: str(a.address, 300) || null };
+        const who = `${e.name || 'Applicant ' + (i + 1)}`;
+        if (v.phone && !/^(\+?91)?[6-9]\d{9}$/.test(v.phone) && !/^\+\d{8,15}$/.test(v.phone)) throw fail(400, `${who}: the mobile number should be 10 digits (or +country code for a buyer abroad).`);
+        if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) throw fail(400, `${who}: that email address does not look right.`);
+        if (v.aadhaar && !/^\d{12}$/.test(v.aadhaar)) throw fail(400, `${who}: Aadhaar should be 12 digits.`);
+        if (v.pan && !PAN.test(v.pan)) throw fail(400, `${who}: PAN should look like ABCDE1234F.`);
+        const ch = FIELDS.filter((k) => String(e[k] || '') !== String(v[k] || ''));
+        if (ch.length) plan.push({ e, v, ch });
+      });
+      if (!plan.length) throw fail(400, 'Nothing was changed.');
+      await db.tx(async (t) => {
+        for (const { e, v, ch } of plan) {
+          await t.q(`update buyers set ${ch.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [e.id, ...ch.map((k) => v[k])]);
+          await audit.record(t.q, { user: u, action: 'edit', entity: 'buyer', entityId: e.id, projectId: bk.project_id, before: Object.fromEntries(ch.map((k) => [k, e[k]])), after: Object.fromEntries(ch.map((k) => [k, v[k]])), note: `Contact details on ${bk.unit_no || 'booking ' + bk.id}` });
+        }
+        // the import's "no mobile" query is answered once the first applicant has a mobile
+        const first = plan.find((x) => x.e.seq === ex[0].seq);
+        if (first && first.v.phone) await t.q(`update import_issues set status = 'resolved', resolved_at = now(), resolved_by = $2, resolution = 'Mobile added by CRM' where booking_id = $1 and kind = 'no-mobile' and status = 'open'`, [bk.id, u.id]);
+      });
+      return res.json({ ok: true, changed: plan.length, ...(await detail(u, bk.id)) });
+    }
     if (b.action === 'edit') {
       need('booking.approve');
       if (!['active', 'pending'].includes(bk.status)) throw fail(409, 'Only an active or pending booking can be edited.');
