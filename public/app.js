@@ -4263,19 +4263,21 @@
         <div><label>Wing</label><select id="ntW"><option value="">All wings</option>${wings.map((w) => `<option value="${esc(w)}" ${w === f.wing ? 'selected' : ''}>${esc(w)} Wing</option>`).join('')}</select></div>
         <div><label>Notice</label><select id="ntS"><option value="all">All</option><option value="none">No notice yet</option><option value="sent">Notice sent, period running</option><option value="over">Period over: ready to cancel</option></select></div>
         <div><label>Search</label><input id="ntQ" placeholder="Flat or buyer"></div></div>
-        <p class="small muted" id="ntN" style="margin:8px 0"></p><div class="table-wrap" id="ntT"></div></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0"><p class="small muted" id="ntN" style="margin:0"></p><button class="ghost small no-print" id="ntTA" type="button">Tick all</button></div><div class="table-wrap" id="ntT"></div></div>
       <div class="sticky-act no-print" id="ntA" style="position:sticky;bottom:0;background:var(--panel,#fff);border-top:1px solid #ddd;padding:10px 0;display:none;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
-        <b id="ntC"></b><div class="actions" style="margin:0"><button class="ghost" id="ntClr">Clear</button><button class="ghost" id="ntPv">See the notice</button>${N.canSend ? '<button id="ntGo">Send notices…</button>' : '<span class="small muted">Head CRM or Management sends the notices.</span>'}</div></div>`;
+        <b id="ntC"></b><div class="actions" style="margin:0"><button class="ghost" id="ntClr">Clear</button><button class="ghost" id="ntPv">See the notice</button><button class="ghost" id="ntPr" hidden>Print notices</button>${N.canSend ? '<button id="ntGo">Send notices…</button>' : '<span class="small muted">Head CRM or Management sends the notices.</span>'}</div></div>`;
     $('#ntS').value = f.show;
     const list = () => all.filter(inWing).filter((r) => r.days_overdue > f.days).filter((r) => { const s = state(r); return f.show === 'all' || (f.show === 'none' && !s) || (f.show === 'sent' && s && !s.over) || (f.show === 'over' && s && s.over); })
       .filter((r) => !f.q || `${r.unit_no} ${r.buyers}`.toLowerCase().includes(f.q)).sort((a, b) => b.days_overdue - a.days_overdue);
     const pill = (d) => `<span class="pill ${d > 120 ? 'bad' : d > 90 ? 'warn' : 'grey'}">${d}</span>`;
     const stTxt = (r) => { const s = state(r); if (!s) return '—'; const n = s.n; return `<span class="pill ${s.over ? 'bad' : 'warn'}" title="${esc(n.ref_no)}">${s.over ? 'Ready to cancel' : 'Sent ' + fmtD(String(n.notice_date).slice(0, 10))}</span><div class="small muted">${n.emailed_to ? 'emailed' : n.email_error ? esc(n.email_error) : 'not emailed'}${n.printed_at ? ' · printed' : ''} · till ${fmtD(String(n.cure_until).slice(0, 10))}</div>`; };
-    const act = () => { const n = picked.size, a = all.filter((r) => picked.has(r.booking_id)).reduce((x, r) => x + toNum(r.overdue), 0); $('#ntA').style.display = n ? 'flex' : 'none'; $('#ntC').textContent = `${n} flat${n > 1 ? 's' : ''} ticked · ${cr(a)} overdue`; };
+    const act = () => { const n = picked.size, a = all.filter((r) => picked.has(r.booking_id)).reduce((x, r) => x + toNum(r.overdue), 0); $('#ntA').style.display = n ? 'flex' : 'none'; $('#ntC').textContent = `${n} flat${n > 1 ? 's' : ''} ticked · ${cr(a)} overdue`;
+      const sent = all.filter((r) => picked.has(r.booking_id) && state(r)); $('#ntPr').hidden = !sent.length || !N.canSend; $('#ntPr').textContent = `Print ${sent.length} notice${sent.length === 1 ? '' : 's'}`; };
     const draw = () => {
       const R = list();
       for (const id of [...picked]) if (!R.some((r) => r.booking_id === id)) picked.delete(id);
       $('#ntN').textContent = `${R.length} flats · ${cr(R.reduce((a, r) => a + toNum(r.overdue), 0))} overdue · tap a flat to open it`;
+      $('#ntTA').textContent = `Tick all ${R.length}`; $('#ntTA').hidden = !R.length;
       $('#ntT').innerHTML = `<table><tr><th><input type="checkbox" id="ntAll" style="width:auto" aria-label="Tick all"></th><th>Flat</th><th>Buyer</th><th class="num">Agreement value</th><th class="num">Received</th><th class="num">Overdue</th><th class="num">Days</th><th>Oldest unpaid</th><th>Last receipt</th><th>Notice</th></tr>
         ${R.map((r) => `<tr><td><input type="checkbox" class="ntc" data-b="${r.booking_id}" ${picked.has(r.booking_id) ? 'checked' : ''} style="width:auto" aria-label="Tick ${esc(r.unit_no)}"></td><td><a href="#/booking/${r.booking_id}"><b>${esc(r.unit_no)}</b></a></td><td>${esc(r.buyers || '')}</td><td class="num">${inr(r.agreement_value)}</td><td class="num">${inr(toNum(r.received_av) + toNum(r.received_tds))}</td><td class="num"><b>${inr(r.overdue)}</b></td><td class="num">${pill(r.days_overdue)}</td><td>${esc(r.oldest_stage || '')}</td><td>${r.last_receipt ? fmtD(String(r.last_receipt).slice(0, 10)) : '—'}</td><td>${stTxt(r)}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">No flats past this many days.</td></tr>'}</table>`;
       $('#ntAll').checked = R.length && R.every((r) => picked.has(r.booking_id));
@@ -4291,6 +4293,8 @@
     $('#ntW').onchange = (e) => { f.wing = e.target.value; draw(); };
     $('#ntQ').oninput = (e) => { f.q = e.target.value.trim().toLowerCase(); draw(); };
     $('#ntClr').onclick = () => { picked.clear(); draw(); };
+    $('#ntPr').onclick = () => { const l = all.filter((r) => picked.has(r.booking_id) && state(r)).map((r) => state(r).n.id); if (l.length) window.open(`/api/notices?print=${l.join(',')}`, '_blank'); };
+    $('#ntTA').onclick = () => { list().forEach((r) => picked.add(r.booking_id)); draw(); };
     $('#ntPv').onclick = () => { const id = [...picked][0]; if (id) window.open(`/api/notices?preview=${id}`, '_blank'); };
     $('#ntX').onclick = (e) => { e.preventDefault(); const R = list(); const rows = [['Wing', 'Flat', 'Buyer', 'Agreement value', 'Received', 'Overdue', 'Days', 'Oldest unpaid', 'Notice', 'Notice ref', 'Period ends'], ...R.map((r) => { const s = state(r); return [r.building || '', r.unit_no, r.buyers, toNum(r.agreement_value), toNum(r.received_av) + toNum(r.received_tds), toNum(r.overdue), r.days_overdue, r.oldest_stage || '', s ? (s.over ? 'Ready to cancel' : 'Sent') : '', s ? s.n.ref_no : '', s ? String(s.n.cure_until).slice(0, 10) : '']; })];
       const csvTxt = rows.map((x) => x.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csvTxt], { type: 'text/csv' })); a.download = `Ageing over ${f.days} days${f.wing ? ' ' + f.wing + ' Wing' : ''} ${tdy}.csv`; a.click(); };
@@ -4303,13 +4307,22 @@
         <label class="check"><input type="checkbox" name="email" ${N.legal ? 'checked' : 'disabled'}> Email each buyer from ${esc(N.legal || 'legal@ (not connected yet)')}</label>
         <p class="small muted">Then press "Print for post" in the next window for one PDF of all the notices and the address sheet.</p>`,
       async (x) => {
-        const r = await api('/api/notices', { action: 'send', bookingIds: R.map((y) => y.booking_id), email: x.email === 'on' });
-        const ok = r.results.filter((y) => y.noticeId), bad = r.results.filter((y) => y.error);
-        const ids = ok.map((y) => y.noticeId).join(',');
-        setTimeout(() => dialog(`<h2>${ok.length} notice${ok.length === 1 ? '' : 's'} saved</h2>
-          <p>${ok.filter((y) => y.emailedTo).length} emailed.</p>
-          ${bad.length ? `<ul class="small">${bad.map((y) => `<li><b>${esc(y.unit || '')}</b> ${esc(y.error)}</li>`).join('')}</ul>` : ''}
-          ${ids ? `<p><a class="btn" target="_blank" rel="noopener" href="/api/notices?print=${ids}">Print for post (one PDF with the address sheet)</a></p>` : ''}`, async () => {}), 50);
+        // in batches of 15 so a long list (every flat on the report) never runs past the server's time limit
+        const ids = R.map((y) => y.booking_id), r = { results: [] };
+        for (let k = 0; k < ids.length; k += 15) {
+          toast(`Sending notices ${k + 1}–${Math.min(k + 15, ids.length)} of ${ids.length}…`);
+          const part = await api('/api/notices', { action: 'send', bookingIds: ids.slice(k, k + 15), email: x.email === 'on' });
+          r.results.push(...part.results);
+        }
+        const ok = r.results.filter((y) => y.noticeId), mailed = ok.filter((y) => y.emailedTo), notMailed = ok.filter((y) => !y.emailedTo), failed = r.results.filter((y) => !y.noticeId);
+        const pr = (l) => `/api/notices?print=${l.map((y) => y.noticeId).join(',')}`;
+        setTimeout(() => dialog(`<h2>${ok.length} notice${ok.length === 1 ? '' : 's'} sent</h2>
+          <div class="kpis" style="margin:8px 0"><div class="kpi"><span>Emailed</span><b class="good-t">${mailed.length}</b></div><div class="kpi"><span>Not emailed: print for post</span><b class="${notMailed.length ? 'bad-t' : ''}">${notMailed.length}</b></div></div>
+          ${notMailed.length ? `<p class="small">Not emailed: ${notMailed.map((y) => `<b>${esc(y.unit || '')}</b>${y.error ? ' (' + esc(y.error.replace(/: print it for registered post\.?/, '')) + ')' : ''}`).join(', ')}</p>` : ''}
+          ${failed.length ? `<p class="small" style="color:#B42318">Not sent: ${failed.map((y) => `<b>${esc(y.unit || '')}</b> ${esc(y.error || '')}`).join('; ')}</p>` : ''}
+          <div class="actions">${notMailed.length ? `<a class="btn" target="_blank" rel="noopener" href="${pr(notMailed)}">Print the ${notMailed.length} not emailed</a>` : ''}
+            ${ok.length ? `<a class="btn ${notMailed.length ? 'ghost' : ''}" target="_blank" rel="noopener" href="${pr(ok)}">Print all ${ok.length} for registered post</a>` : ''}</div>
+          <p class="small muted">Each PDF has the notices and an address sheet for the post office. You can print them again later from this page: tick the flats and press "Print notices".</p>`, async () => {}), 50);
         picked.clear(); noticesPage();
       });
     };
