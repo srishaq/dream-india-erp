@@ -3941,12 +3941,17 @@
     const d = await api(`/api/tasks?dept=${dept}&date=${date}`);
     const isToday = d.date === d.today;
     // Team members open on their own list; the heads (who can run the audit) see the whole team's.
-    const f = store.get('erp_todo_f_' + dept) || (d.can.run ? 'open' : 'mine');
-    const rows = d.rows.filter((r) => (f === 'open' ? !r.done_at : f === 'mine' ? !r.done_at && (r.assigned_to === d.me || !r.assigned_to) : true));
+    // Two tabs for everyone (Rafi Sir, 1 Dec 2026): "Mine" is only what is given to me; "Mine + whole team" adds the lines
+    // given to the whole team. The heads also get everyone's open lines and the done ones. "Team" is the department only.
+    const tabs = [['mine', 'Mine'], ['team', 'Mine + whole team'], ...(d.can.run ? [['open', 'Everyone\'s open'], ['all', 'All, with done']] : [])];
+    let f = store.get('erp_todo_f2_' + dept) || 'mine'; if (!tabs.some(([k]) => k === f)) f = 'mine';
+    const inTeam = new Set(d.team.map((t) => t.id));
+    const rows = d.rows.filter((r) => (f === 'mine' ? !r.done_at && r.assigned_to === d.me : f === 'team' ? !r.done_at && (r.assigned_to === d.me || !r.assigned_to)
+      : f === 'open' ? !r.done_at && (!r.assigned_to || inTeam.has(r.assigned_to) || r.assigned_to === d.me) : true));
     const open = d.rows.filter((r) => !r.done_at), urgent = open.filter((r) => r.priority === 'high');
     const run = d.runs[0];
     const ago = (x) => { const k = Math.round((Date.parse(d.date) - Date.parse(x)) / 864e5); return k > 0 ? `open since ${fmtD(x)} (${k} day${k > 1 ? 's' : ''})` : ''; };
-    const who = (r) => (d.can.edit && !r.done_at ? `<select class="asg small" data-id="${r.id}"><option value="">Whole team</option>${d.team.map((t) => `<option value="${t.id}" ${t.id === r.assigned_to ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : r.assigned_name ? esc(r.assigned_name) : 'Whole team');
+    const who = (r) => (d.can.edit && !r.done_at ? `<select class="asg small" data-id="${r.id}"><option value="">Whole team</option>${r.assigned_to && !d.team.some((t) => t.id === r.assigned_to) ? `<option value="${r.assigned_to}" selected>${esc(r.assigned_name || 'Someone else')}</option>` : ''}${d.team.map((t) => `<option value="${t.id}" ${t.id === r.assigned_to ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : r.assigned_name ? esc(r.assigned_name) : 'Whole team');
     const line = (r) => `<div class="td ${r.done_at ? 'done' : ''} ${r.priority === 'high' && !r.done_at ? 'hi' : ''}">
         <div class="td-tick">${d.can.edit ? `<input type="checkbox" class="tk" data-id="${r.id}" ${r.done_at ? 'checked' : ''} aria-label="Done">` : r.done_at ? '✓' : ''}</div>
         <div class="td-body"><div class="td-title">${r.link ? `<a href="${esc(r.link)}">${esc(r.title)}</a>` : esc(r.title)} ${r.priority === 'high' && !r.done_at ? '<span class="pill bad">Urgent</span>' : ''}</div>
@@ -3961,14 +3966,14 @@
       <div class="kpis"><div class="kpi"><span>Open</span><b>${open.length}</b></div><div class="kpi"><span>Urgent</span><b class="${urgent.length ? 'bad-t' : ''}">${urgent.length}</b></div><div class="kpi"><span>Done</span><b class="good-t">${d.rows.length - open.length}</b></div>
         <div class="kpi"><span>Audit</span><b style="font-size:14px">${run ? `${new Date(run.run_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} · ${run.found} found${run.error ? ' · error' : ''}` : isToday ? 'Runs at 9 am' : 'Did not run'}</b></div></div>
       <div class="panel"><div class="row" style="grid-template-columns:180px 1fr;align-items:end"><div><label>Day</label><input type="date" id="tdd" value="${esc(d.date)}" max="${esc(d.today)}"></div>
-        <div class="tabs" style="margin:0">${[['mine', 'Mine (mine + whole team)'], ['open', 'Everyone\'s open'], ['all', 'All, with done']].map(([k, l]) => `<button class="tab ${k === f ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div></div>
+        <div class="tabs" style="margin:0">${tabs.map(([k, l]) => `<button class="tab ${k === f ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div></div>
         ${run && run.error ? `<p class="err">The audit could not finish: ${esc(run.error)}</p>` : ''}
         ${run && run.mail && dept === 'accounts' ? `<p class="small muted">Email: ${run.mail.sent ? 'sent to ' + esc((run.mail.to || []).join(', ')) + (run.mail.test ? ' (test address)' : '') : esc(run.mail.reason || 'not sent')}</p>` : ''}
         <div class="tdl">${rows.map(line).join('') || `<p class="muted">${f === 'open' ? 'Nothing open. Well done.' : 'Nothing here.'}</p>`}</div></div>
       ${d.can.edit && isToday ? `<form class="panel" id="addT"><h2>Add a task</h2><div class="row" style="grid-template-columns:2fr 1fr auto;align-items:end"><div><label>Task</label><input name="title" required maxlength="200" placeholder="e.g. Call the bank about the A-1203 cheque"></div>
         <div><label>For</label><select name="assignedTo"><option value="">Whole team</option>${d.team.map((t) => `<option value="${t.id}" ${t.id === d.me ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div><div><button>Add</button></div></div></form>` : ''}`;
     $('#tdd').onchange = (e) => { store.set('erp_todo_date_' + dept, e.target.value === d.today ? '' : e.target.value); dailyTodo(dept, e.target.value); };
-    document.querySelectorAll('.tab[data-f]').forEach((b) => (b.onclick = () => { store.set('erp_todo_f_' + dept, b.dataset.f); dailyTodo(dept, d.date); }));
+    document.querySelectorAll('.tab[data-f]').forEach((b) => (b.onclick = () => { store.set('erp_todo_f2_' + dept, b.dataset.f); dailyTodo(dept, d.date); }));
     const act = async (body) => { try { await api('/api/tasks', body); dailyTodo(dept, d.date); } catch (x) { alert(x.message); } };
     // a link to a register with ?filter= or ?q= opens that register already filtered (the IDs in the line)
     document.querySelectorAll('.td-title a[href*="?"]').forEach((a) => (a.onclick = (e) => {
