@@ -37,7 +37,9 @@ module.exports = route({
     }
     if (q.mailcheck) { // signs in to the legal@ mailbox and logs out; sends nothing
       if (u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
-      try { await mailer.check('legal'); return res.json({ ok: true, sender: mailer.sender('legal') }); }
+      const acct = q.mailcheck === 'main' ? undefined : 'legal';
+      if (!mailer.configured(acct)) return res.json({ ok: false, error: 'Not configured' });
+      try { await mailer.check(acct); return res.json({ ok: true, sender: mailer.sender(acct) }); }
       catch (e) { return res.json({ ok: false, error: String(e.message || e).slice(0, 300) }); }
     }
     const pid = intOr(q.project); needProject(u, pid);
