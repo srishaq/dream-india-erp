@@ -35,6 +35,11 @@ module.exports = route({
       for (const r of rows) needProject(u, r.project_id);
       return sendPdf(res, await N.printPdf(list), `Notices for registered post ${new Date().toISOString().slice(0, 10)}.pdf`);
     }
+    if (q.mailcheck) { // signs in to the legal@ mailbox and logs out; sends nothing
+      if (u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
+      try { await mailer.check('legal'); return res.json({ ok: true, sender: mailer.sender('legal') }); }
+      catch (e) { return res.json({ ok: false, error: String(e.message || e).slice(0, 300) }); }
+    }
     const pid = intOr(q.project); needProject(u, pid);
     return res.json({ rows: await N.latest(pid), canSend: canSend(u), legal: mailer.sender('legal'), cureDays: N.CURE_DAYS });
   },
