@@ -108,6 +108,7 @@ const n = (v) => Number(v);
     const r = await headcrm('/api/bookings', { action: 'edit', id: b1, agreementValue: before + 100000, reason: 'Corrected after registration' });
     assert.equal(r.status, 200, r.error); assert.equal(r.pendingApproval, 1);
     assert.equal(n(r.booking.agreement_value), before, 'not changed yet');
+    const sent = await require('../lib/changes').notifyList('booking-av'); assert.equal(sent[0].username, 'mubeen'); // emailed, and on WhatsApp when his login has a mobile
     const rq = (await db.one("select id from change_requests where kind = 'booking-av' and booking_id = $1 and status = 'pending' order by id desc limit 1", [b1]));
     assert.equal((await admin('/api/changes', { action: 'decide', id: rq.id, approve: false, note: 'test' })).ok, true); // undone, so the money checks below are unchanged
   });
