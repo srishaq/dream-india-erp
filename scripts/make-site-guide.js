@@ -53,8 +53,8 @@ async function api(cookie, p, body) {
     const shot = async (f, sel) => { await page.waitForTimeout(700); if (sel) await (await page.$(sel)).screenshot({ path: path.join(OUT, f) }); else await page.screenshot({ path: path.join(OUT, f) }); console.log('shot', f); };
     const open = async (h = 'today') => { await page.goto(`${BASE}/site#${h}`); await page.waitForSelector('.four', { timeout: 20000 }); await page.waitForTimeout(800); };
     await open(); await shot('01-home.png');
-    await page.evaluate(() => window.scrollTo(0, document.querySelector('.dlist').getBoundingClientRect().top + window.scrollY - 80)); await shot('02-home-lower.png');
-    await page.evaluate(() => window.scrollTo(0, 0)); await page.click('[data-lang-set="hi"]'); await shot('03-hindi.png');
+    await page.goto(`${BASE}/site#deliveries`); await page.waitForSelector('[data-prcv]', { timeout: 20000 }); await shot('02-home-lower.png');
+    await open(); await page.click('[data-lang-set="hi"]'); await shot('03-hindi.png');
     await page.click('[data-lang-set="en"]');
     await page.click('[data-qdpr]'); await page.waitForSelector('#sheetForm'); await shot('04-dpr-top.png');
     await page.evaluate(() => { const el = document.querySelector('.warea'); el.scrollIntoView({ block: 'start' }); }); await shot('05-dpr-work.png');
