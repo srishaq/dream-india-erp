@@ -4244,25 +4244,30 @@
     const [L, N] = await Promise.all([api(`/api/ledger?project=${proj}`), api(`/api/notices?project=${proj}`)]);
     const notice = new Map(N.rows.map((n) => [n.booking_id, n]));
     const st = JSON.parse(store.get('erp_notices') || '{}');
-    const f = { days: st.days || 90, show: st.show || 'all', q: '' };
+    const f = { days: st.days || 90, show: st.show || 'all', wing: st.wing || '', q: '' };
     const picked = new Set();
     const all = L.rows.filter((r) => toNum(r.overdue) > 0 && r.days_overdue != null && !r.sample);
     const tdy = todayIso();
     const state = (r) => { const n = notice.get(r.booking_id); if (!n) return null; return { n, over: String(n.cure_until).slice(0, 10) < tdy }; };
+    const wings = [...new Set(all.map((r) => r.building).filter(Boolean))].sort();
+    if (f.wing && !wings.includes(f.wing)) f.wing = '';
+    const inWing = (r) => !f.wing || r.building === f.wing;
+    const tiles = () => [30, 60, 90, 120].map((t) => { const x = all.filter(inWing).filter((r) => r.days_overdue > t); return [t, x.length, x.reduce((a, r) => a + toNum(r.overdue), 0)]; });
     const counts = [30, 60, 90, 120].map((t) => { const x = all.filter((r) => r.days_overdue > t); return [t, x.length, x.reduce((a, r) => a + toNum(r.overdue), 0)]; });
     $('#page').innerHTML = `<div class="page-head"><div><h1>Ageing &amp; cancellation notices</h1><p class="muted">Flats whose oldest unpaid instalment is older than the days you pick. Tick buyers to send a notice of default and intention to cancel: by email from ${esc(N.legal || 'the legal@ mailbox')} and as one PDF to print for registered post. The buyer gets ${N.cureDays} days; the cancellation itself still goes to Management.</p></div>
         <div class="actions" style="margin:0"><a class="btn ghost" id="ntX" href="#">Export to Excel</a></div></div>
       ${N.legal ? '' : '<div class="panel" style="border-color:#E8B04A"><b>The legal@ mailbox is not connected yet.</b> Notices can be saved and printed; email starts once LEGAL_SMTP_USER and LEGAL_SMTP_PASS are added in Vercel.</div>'}
       <div class="kpis" id="ntK">${counts.map(([t, n, a]) => `<button type="button" class="kpi ntk ${t === f.days ? 'on' : ''}" data-t="${t}" style="text-align:left;cursor:pointer"><b>${n} flats</b><span>over ${t} days · ${cr(a)} overdue</span></button>`).join('')}</div>
-      <div class="panel"><div class="row no-print" style="grid-template-columns:160px 200px 1fr;gap:10px;align-items:end">
+      <div class="panel"><div class="row no-print" style="grid-template-columns:160px 140px 200px 1fr;gap:10px;align-items:end">
         <div><label>Overdue more than</label><select id="ntD">${[30, 60, 90, 120].map((t) => `<option value="${t}" ${t === f.days ? 'selected' : ''}>${t} days</option>`).join('')}</select></div>
+        <div><label>Wing</label><select id="ntW"><option value="">All wings</option>${wings.map((w) => `<option value="${esc(w)}" ${w === f.wing ? 'selected' : ''}>${esc(w)} Wing</option>`).join('')}</select></div>
         <div><label>Notice</label><select id="ntS"><option value="all">All</option><option value="none">No notice yet</option><option value="sent">Notice sent, period running</option><option value="over">Period over: ready to cancel</option></select></div>
         <div><label>Search</label><input id="ntQ" placeholder="Flat or buyer"></div></div>
         <p class="small muted" id="ntN" style="margin:8px 0"></p><div class="table-wrap" id="ntT"></div></div>
       <div class="sticky-act no-print" id="ntA" style="position:sticky;bottom:0;background:var(--panel,#fff);border-top:1px solid #ddd;padding:10px 0;display:none;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
         <b id="ntC"></b><div class="actions" style="margin:0"><button class="ghost" id="ntClr">Clear</button><button class="ghost" id="ntPv">See the notice</button>${N.canSend ? '<button id="ntGo">Send notices…</button>' : '<span class="small muted">Head CRM or Management sends the notices.</span>'}</div></div>`;
     $('#ntS').value = f.show;
-    const list = () => all.filter((r) => r.days_overdue > f.days).filter((r) => { const s = state(r); return f.show === 'all' || (f.show === 'none' && !s) || (f.show === 'sent' && s && !s.over) || (f.show === 'over' && s && s.over); })
+    const list = () => all.filter(inWing).filter((r) => r.days_overdue > f.days).filter((r) => { const s = state(r); return f.show === 'all' || (f.show === 'none' && !s) || (f.show === 'sent' && s && !s.over) || (f.show === 'over' && s && s.over); })
       .filter((r) => !f.q || `${r.unit_no} ${r.buyers}`.toLowerCase().includes(f.q)).sort((a, b) => b.days_overdue - a.days_overdue);
     const pill = (d) => `<span class="pill ${d > 120 ? 'bad' : d > 90 ? 'warn' : 'grey'}">${d}</span>`;
     const stTxt = (r) => { const s = state(r); if (!s) return '—'; const n = s.n; return `<span class="pill ${s.over ? 'bad' : 'warn'}" title="${esc(n.ref_no)}">${s.over ? 'Ready to cancel' : 'Sent ' + fmtD(String(n.notice_date).slice(0, 10))}</span><div class="small muted">${n.emailed_to ? 'emailed' : n.email_error ? esc(n.email_error) : 'not emailed'}${n.printed_at ? ' · printed' : ''} · till ${fmtD(String(n.cure_until).slice(0, 10))}</div>`; };
@@ -4276,17 +4281,19 @@
       $('#ntAll').checked = R.length && R.every((r) => picked.has(r.booking_id));
       $('#ntAll').onchange = (e) => { R.forEach((r) => (e.target.checked ? picked.add(r.booking_id) : picked.delete(r.booking_id))); draw(); };
       document.querySelectorAll('.ntc').forEach((c) => (c.onchange = () => { c.checked ? picked.add(+c.dataset.b) : picked.delete(+c.dataset.b); act(); }));
+      tiles().forEach(([t, n, a]) => { const b = document.querySelector(`.ntk[data-t="${t}"]`); if (b) b.innerHTML = `<b>${n} flats</b><span>over ${t} days${f.wing ? ' · ' + esc(f.wing) + ' Wing' : ''} · ${cr(a)} overdue</span>`; });
       document.querySelectorAll('.ntk').forEach((b) => b.classList.toggle('on', +b.dataset.t === f.days));
-      act(); store.set('erp_notices', JSON.stringify({ days: f.days, show: f.show }));
+      act(); store.set('erp_notices', JSON.stringify({ days: f.days, show: f.show, wing: f.wing }));
     };
     $('#ntD').onchange = (e) => { f.days = +e.target.value; draw(); };
     document.querySelectorAll('.ntk').forEach((b) => (b.onclick = () => { f.days = +b.dataset.t; $('#ntD').value = String(f.days); draw(); }));
     $('#ntS').onchange = (e) => { f.show = e.target.value; draw(); };
+    $('#ntW').onchange = (e) => { f.wing = e.target.value; draw(); };
     $('#ntQ').oninput = (e) => { f.q = e.target.value.trim().toLowerCase(); draw(); };
     $('#ntClr').onclick = () => { picked.clear(); draw(); };
     $('#ntPv').onclick = () => { const id = [...picked][0]; if (id) window.open(`/api/notices?preview=${id}`, '_blank'); };
-    $('#ntX').onclick = (e) => { e.preventDefault(); const R = list(); const rows = [['Flat', 'Buyer', 'Agreement value', 'Received', 'Overdue', 'Days', 'Oldest unpaid', 'Notice', 'Notice ref', 'Period ends'], ...R.map((r) => { const s = state(r); return [r.unit_no, r.buyers, toNum(r.agreement_value), toNum(r.received_av) + toNum(r.received_tds), toNum(r.overdue), r.days_overdue, r.oldest_stage || '', s ? (s.over ? 'Ready to cancel' : 'Sent') : '', s ? s.n.ref_no : '', s ? String(s.n.cure_until).slice(0, 10) : '']; })];
-      const csvTxt = rows.map((x) => x.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csvTxt], { type: 'text/csv' })); a.download = `Ageing over ${f.days} days ${tdy}.csv`; a.click(); };
+    $('#ntX').onclick = (e) => { e.preventDefault(); const R = list(); const rows = [['Wing', 'Flat', 'Buyer', 'Agreement value', 'Received', 'Overdue', 'Days', 'Oldest unpaid', 'Notice', 'Notice ref', 'Period ends'], ...R.map((r) => { const s = state(r); return [r.building || '', r.unit_no, r.buyers, toNum(r.agreement_value), toNum(r.received_av) + toNum(r.received_tds), toNum(r.overdue), r.days_overdue, r.oldest_stage || '', s ? (s.over ? 'Ready to cancel' : 'Sent') : '', s ? s.n.ref_no : '', s ? String(s.n.cure_until).slice(0, 10) : '']; })];
+      const csvTxt = rows.map((x) => x.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csvTxt], { type: 'text/csv' })); a.download = `Ageing over ${f.days} days${f.wing ? ' ' + f.wing + ' Wing' : ''} ${tdy}.csv`; a.click(); };
     if ($('#ntGo')) $('#ntGo').onclick = () => {
       const R = all.filter((r) => picked.has(r.booking_id)), again = R.filter((r) => state(r));
       dialog(`<h2>Send ${R.length} notice${R.length > 1 ? 's' : ''} of default</h2>
