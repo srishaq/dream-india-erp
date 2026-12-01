@@ -164,7 +164,7 @@ function render(){
   const app=$("#app");
   if(!S.towers.length){app.innerHTML=`<div class="notice">No schedule has been loaded yet.</div>`;return;}
   const cs=S.towers.map(compute);
-  if(!S.tab||!cs.find(c=>c.t.key===S.tab))S.tab=cs[0].t.key;
+  if(!S.tab||(S.tab!=="all"&&!cs.find(c=>c.t.key===S.tab)))S.tab=cs[0].t.key;
   if(!S.worksTab||!cs.find(c=>c.t.key===S.worksTab))S.worksTab=cs[0].t.key;
   if(!S.dprDate)S.dprDate=todayIso();
   const t0=S.towers[0];
@@ -315,8 +315,37 @@ function vDpr(){
     </section>`;
 }
 
+// All wings side by side (Rafi Sir, 1 Dec 2026): one row per slab level, each building's plan, cast or forecast date and stage.
+function vSlabsAll(cs,w){
+  const max=Math.max(...cs.map(c=>c.rows.length?c.rows[c.rows.length-1].seq:0));
+  let levels=[...Array(max+1).keys()];
+  const at=(c,q)=>c.rows.find(r=>r.seq===q);
+  if(S.filter==="next"){const lo=Math.min(...cs.map(c=>c.cur?c.cur.seq:max));levels=levels.filter(q=>q>=lo-1&&q<=lo+6);}
+  if(S.filter==="late")levels=levels.filter(q=>cs.some(c=>{const r=at(c,q);return r&&r.variance>0&&(r.status!=="pending"||r.flag==="latestart");}));
+  const cell=(c,q)=>{const r=at(c,q);if(!r)return `<td colspan="3" class="muted" style="border-left:2px solid ${tcol(c.t.key)}">—</td>`;
+    const isCur=c.cur&&r.id===c.cur.id, v=r.variance;
+    return `<td class="num ${w?"click":""}" ${w?`data-edit="${r.id}"`:""} style="border-left:2px solid ${tcol(c.t.key)};${isCur?"background:var(--prog-bg,#EEF4FB)":""}">${fmt(r.planEnd)}</td>
+      <td class="num ${w?"click":""}" ${w?`data-edit="${r.id}"`:""} ${isCur?'style="background:var(--prog-bg,#EEF4FB)"':""}>${r.status==="cast"?fmtN(r.fe):`<span class="fc">${fmtN(r.fe)}</span>`}${v?`<span class="sub ${v>0?"var-pos":"var-neg"}">${v>0?"+":""}${v}d</span>`:""}</td>
+      <td class="${w?"click":""}" ${w?`data-edit="${r.id}"`:""} ${isCur?'style="background:var(--prog-bg,#EEF4FB)"':""}>${statusPill(r)}</td>`;};
+  const name=q=>{for(const c of cs){const r=at(c,q);if(r)return r.name.replace(/ \((A|B)-Wing\)/,"");}return "";};
+  const trs=levels.map(q=>`<tr><td class="num" style="color:var(--faint)">${q}</td><td style="min-width:130px"><b>${esc(name(q))}</b></td>${cs.map(c=>cell(c,q)).join("")}</tr>`).join("")||`<tr><td colspan="${2+cs.length*3}" class="empty">No slabs match this filter.</td></tr>`;
+  const sum=cs.map(c=>{const n=c.rows.filter(r=>r.status==="cast").length,last=c.rows[c.rows.length-1];
+    return `<div class="kpi" style="--tone:${tcol(c.t.key)}"><span class="eyebrow">${esc(c.t.name)}</span><span class="v">${n}<small> / ${c.rows.length} cast</small></span><span class="s">${c.cur?`Now: ${esc(c.cur.name)} · ${esc(c.cur.status==="pending"?"not started":stageName(c.cur.p))}`:"Structure complete"}<br>Finish ${fmtN(last.fe)} (plan ${fmt(last.planEnd)})</span></div>`;}).join("");
+  return `<section class="kpis">${sum}</section><div class="tablewrap" style="max-height:75vh"><table style="min-width:${260+cs.length*360}px">
+      <thead><tr><th rowspan="2">#</th><th rowspan="2">Slab</th>${cs.map(c=>`<th colspan="3" style="border-left:2px solid ${tcol(c.t.key)}"><span class="swatch" style="background:${tcol(c.t.key)}"></span>${esc(c.t.name)}</th>`).join("")}</tr>
+      <tr>${cs.map(c=>`<th style="border-left:2px solid ${tcol(c.t.key)}">Plan cast</th><th>Cast / forecast</th><th>Stage</th>`).join("")}</tr></thead>
+      <tbody>${trs}</tbody></table></div>`;
+}
 function vSlabs(cs){
-  const c=cs.find(c=>c.t.key===S.tab), w=canW();
+  const w=canW();
+  if(S.tab==="all")return `<section class="panel">
+    <div class="panel-head"><div><h3>Slab cycle</h3><p>All buildings side by side. Each slab moves through ${STAGES.map(s=>s.n.toLowerCase()).join(", ")}.</p></div>
+      <div class="tabs" role="group" aria-label="Building"><button data-tab="all" aria-pressed="true">All wings</button>${cs.map(x=>`<button data-tab="${x.t.key}" aria-pressed="false"><span class="swatch" style="margin:0;background:${tcol(x.t.key)}"></span>${esc(x.t.name)}</button>`).join("")}</div></div>
+    <div class="panel-head">
+      <div class="filters">${[["all","All slabs"],["next","Current & next 5"],["late","Behind plan"]].map(([k,l])=>`<button class="chip" data-filter="${k}" aria-pressed="${S.filter===k}">${l}</button>`).join("")}</div>
+      <div class="hint">${w?"Tap a slab to update its stage.":"View only."} +d / −d = days against the plan cast date.</div></div>
+    ${vSlabsAll(cs,w)}</section>`;
+  const c=cs.find(c=>c.t.key===S.tab);
   let rows=c.rows;
   if(S.filter==="next"){const i=c.cur?c.cur.seq:rows.length;rows=rows.filter(r=>r.seq>=i-1&&r.seq<=i+5);}
   if(S.filter==="late")rows=rows.filter(r=>r.variance>0&&(r.status!=="pending"||r.flag==="latestart"));
@@ -337,7 +366,7 @@ function vSlabs(cs){
       <td style="color:var(--muted);min-width:160px">${esc(r.remark)}</td></tr>`;}).join("")||`<tr><td colspan="11" class="empty">No slabs match this filter.</td></tr>`;
   return `<section class="panel">
     <div class="panel-head"><div><h3>Slab cycle</h3><p>Each slab moves through ${STAGES.map(s=>s.n.toLowerCase()).join(", ")}.</p></div>
-      <div class="tabs" role="group" aria-label="Building">${cs.map(x=>`<button data-tab="${x.t.key}" aria-pressed="${x.t.key===S.tab}"><span class="swatch" style="margin:0;background:${tcol(x.t.key)}"></span>${esc(x.t.name)}</button>`).join("")}</div></div>
+      <div class="tabs" role="group" aria-label="Building"><button data-tab="all" aria-pressed="false">All wings</button>${cs.map(x=>`<button data-tab="${x.t.key}" aria-pressed="${x.t.key===S.tab}"><span class="swatch" style="margin:0;background:${tcol(x.t.key)}"></span>${esc(x.t.name)}</button>`).join("")}</div></div>
     <div class="panel-head">
       <div class="filters">${[["all","All slabs"],["next","Current & next 5"],["late","Behind plan"]].map(([k,l])=>`<button class="chip" data-filter="${k}" aria-pressed="${S.filter===k}">${l}</button>`).join("")}</div>
       <div class="hint">${w?"Tap a row to update its stage.":"View only."} Var. = days against the baseline cast date.</div></div>
@@ -839,7 +868,7 @@ const poursList=()=>Object.values(S.pours||{}).filter(p=>!p.void).sort((a,b)=>St
 function cubesDue(){const out=[];for(const p of poursList())for(const k of["d7","d28"]){const c=cubeState(p,k);if(!c.done&&c.due<=todayIso())out.push({p,k,c});}return out.sort((a,b)=>a.c.due.localeCompare(b.c.due));}
 function slabLabel(tk,id){const t=S.towers.find(t=>t.key===tk);const s=t&&t.slabs.find(s=>s.id===id);return `${t?t.name:""}${s?" · "+s.name:""}`;}
 function openPour(pre){
-  pre=pre||{};const tk=pre.tower||S.tab||(S.towers[0]||{}).key;
+  pre=pre||{};const tk=pre.tower||(S.tab!=="all"&&S.tab)||(S.towers[0]||{}).key;
   const slabOpts=k=>{const t=S.towers.find(t=>t.key===k);if(!t)return"";const c=compute(t);return `<option value="">Not a slab (e.g. raft, retaining wall)</option>`+c.rows.map(r=>`<option value="${r.id}" ${(pre.slab?pre.slab===r.id:c.cur&&c.cur.id===r.id)?"selected":""}>${esc(r.name)}</option>`).join("")};
   sheet(`<div><div class="eyebrow">Concrete pour</div><h2>Record the pour</h2><p class="hint" style="margin:4px 0 0">Cube tests at 7 and 28 days come up on the Today page when they are due.</p></div>
     <div class="grid2"><div class="field"><label for="p-date">Date of pour</label><input type="date" id="p-date" max="${todayIso()}" value="${esc(pre.date||todayIso())}"></div>
@@ -1090,7 +1119,7 @@ async function openDpr(date){
 
 /* ---- hindrance sheet ---- */
 function openHindrance(){
-  const cs=S.towers.map(compute), tk=S.tab||cs[0].t.key;
+  const cs=S.towers.map(compute), tk=(S.tab!=="all"&&S.tab)||cs[0].t.key;
   const opts=k=>{const c=cs.find(c=>c.t.key===k);return c.rows.map(r=>`<option value="${r.id}" ${c.cur&&c.cur.id===r.id?"selected":""}>${esc(r.name)}</option>`).join("")};
   sheet(`<div><div class="eyebrow">Hindrance register</div><h2>Log a hindrance</h2></div>
     <div class="grid2">
@@ -1144,7 +1173,7 @@ function openMaterial(type){
     <div class="field"><label for="m-spec" id="m-spec-l">Grade / spec</label><input id="m-spec" placeholder="e.g. Fe550D 16mm, M40, OPC 53"></div>
     <div class="grid2">
       <div class="field"><label for="m-for">${used?"Used in":"For"}</label><select id="m-for">${tagOpts}</select></div>
-      ${used?`<div class="field"><label for="m-slab">Slab</label><select id="m-slab">${slabOpts(S.tab)}</select></div>`:`<div class="field"><label for="m-sup">Supplier</label><input id="m-sup"></div>`}</div>
+      ${used?`<div class="field"><label for="m-slab">Slab</label><select id="m-slab">${slabOpts(S.tab==="all"?(S.towers[0]||{}).key:S.tab)}</select></div>`:`<div class="field"><label for="m-sup">Supplier</label><input id="m-sup"></div>`}</div>
     ${used?`<div class="grid2"><div class="field"><label for="m-theo">Design / BBS qty (optional)</label><input type="number" id="m-theo" min="0" step="any" inputmode="decimal"></div><div class="field"><label for="m-note">Note</label><input id="m-note"></div></div><p class="hint" style="margin:0">Add the BBS or drawing quantity to track wastage.</p>`
       :`<div class="field"><label for="m-ch">Challan / docket no.</label><input id="m-ch"></div>`}
     <div class="err" id="m-err" role="alert"></div>
