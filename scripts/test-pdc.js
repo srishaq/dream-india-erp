@@ -120,6 +120,17 @@ const day = (k) => new Date(Date.now() + 5.5 * 3600e3 + k * 864e5).toISOString()
     const nt = await api('/api/accounts?reg=notes&filter=&q=TEST SUPPLIER');
     assert.match(nt.rows.find((x) => x.ledger === 'TEST SUPPLIER LTD').adjusted_in, /invoice INV-55/);
   });
+
+  await step('any vendor\'s debit note can be linked, with the invoice picked on its own', async () => {
+    await db.q("insert into acc_journals (book, ref_id, txn_date, vch_type, vch_no, ledger, debit, amount, narration) values ('signature', 'J-DN2', $1, 'Debit Note', '2', 'OTHER VENDOR LLP', 500, 500, '')", [day(-2)]);
+    const L = await api('/api/accounts?view=lists');
+    const opt = (L.lists.debitNote || []).find((x) => x.startsWith('J-DN2 · OTHER VENDOR LLP'));
+    assert.ok(opt); assert.ok((L.lists.invoiceNo || []).includes('INV-55'), 'invoice numbers are offered');
+    const s = await api('/api/accounts', { action: 'save', reg: 'payments', data: { txn_date: day(-1), bank: 'Test Bank 8650', amount: 2000, payee: 'OTHER VENDOR LLP', debit_note: opt, debit_note_invoice: 'OV-9' } });
+    assert.equal(s.status, 200, s.error);
+    const nt = await api('/api/accounts?reg=notes&filter=&q=OTHER VENDOR');
+    assert.match(nt.rows.find((x) => x.ledger === 'OTHER VENDOR LLP').adjusted_in, /invoice OV-9/);
+  });
   console.log(`PDC: ${n} checks passed.`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
