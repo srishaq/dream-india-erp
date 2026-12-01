@@ -382,6 +382,7 @@
     { group: 'CRM tools' },
     { key: 'collections', label: 'Collections', show: () => can('ledger.view') },
     { key: 'dues', label: 'Dues & actions', show: () => anyOf('ledger.view', 'accounts.view') },
+    { key: 'notices', label: 'Ageing & cancellation notices', sub: true, show: () => can('ledger.view') },
     { key: 'reports', label: 'Reports', show: () => can('reports.view') },
     { key: 'changes', label: 'Change approvals', show: () => anyOf('booking.approve', 'receipt.approve', 'accounts.manage') },
     { key: 'demands', label: 'Stages & demands', show: () => anyOf('demand.raise', 'demand.approve', 'ledger.view') },
@@ -543,7 +544,7 @@
     if ($('#projAdd')) $('#projAdd').onclick = newProject;
     if (page === 'reg-cancellations' && arg !== 'full' && anyOf('accounts.view', 'audit.tabs')) { try { await cancelledView(); } catch (e) { pageErr(e); } return; }
     if (/^reg-/.test(page || '') && (can('accounts.view') || (can('audit.tabs') && ['reg-recon', 'reg-cancellations'].includes(page)))) { try { await accRegister(page.slice(4)); } catch (e) { pageErr(e); } return; }
-    const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
+    const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
     const key = DETAIL[page] && arg ? page : cur.key;
     try { await fn[key](arg ? +arg : undefined); } catch (e) { pageErr(e); }
   }
@@ -4153,7 +4154,7 @@
     const AR = (tab, t, s2) => (page('accreports') ? { t, s: s2, href: '#/accreports', rep: tab } : null);
     const S = [
       ['Sales', [P('units', 'Inventory', 'Every flat: sold, available or held, by wing and floor'), R('bookings'), R('cancellations'), R('partners'), P('partners', 'Channel partner ledger', 'Each partner firm: brokerage, bills, pass back and balance'), P('reg-cancellations', 'Cancelled flats & refunds', 'What each old buyer paid, refund due and still to refund')]],
-      ['Collections', [P('dues', 'Dues & actions', 'Balance due by follow-up status, flat by flat'), P('collections', 'Collections', 'Collections dashboard'), R('collections'), R('ageing'), R('stages'), R('cheques'), P('demands', 'Stages & demands', 'Stages, demand letters raised and due dates')]],
+      ['Collections', [P('notices', 'Ageing & cancellation notices', 'Flats overdue more than 30, 60, 90 or 120 days; tick buyers to send a notice of default'), P('dues', 'Dues & actions', 'Balance due by follow-up status, flat by flat'), P('collections', 'Collections', 'Collections dashboard'), R('collections'), R('ageing'), R('stages'), R('cheques'), P('demands', 'Stages & demands', 'Stages, demand letters raised and due dates')]],
       ['Customer', [P('flats', 'Customer statement', 'Open a flat, then Statement, for the buyer\'s full account'), R('tds'), P('queries', 'Buyer details missing', 'PAN, email or mobile missing, one line per flat'), P('verify', 'Data to verify', 'Items from the CRM import still to check')]],
       ['Accounts', [AR('byHead', 'Payments by head', 'Heads by month, total and project till date'), AR('payees', 'Payees', 'Every payee with what was paid and billed'), AR('vendorBills', 'Vendor bills', 'Bills against payments'), AR('register', 'Salary & expense register', 'Month by month per person, for Form 16 and 24Q'), AR('partners', 'Channel partner accounts', 'Brokerage agreed, paid and due per firm'),
         R('cashflow'), R('cfheads'), R('investors'), P('balances', 'Daily Bank Balance', 'Bank by bank, every day'), P('bankauto', 'Bank Auto Check', 'Statements against the books'), P('accdash', 'Accounts dashboard', 'Banks, collections, units and PDC at a glance'), AR('tally', 'Tally export', 'Receipts and payments as Tally vouchers')]],
@@ -4229,6 +4230,78 @@
     document.querySelectorAll('.tab[data-t]').forEach((t) => (t.onclick = () => { store.set('erp_chg', t.dataset.t); changesPage(); }));
     document.querySelectorAll('[data-ap]').forEach((x) => (x.onclick = async () => { x.disabled = true; try { await api('/api/changes', { action: 'decide', id: +x.dataset.ap, approve: true }); toast('Approved: the change is made.'); changesPage(); } catch (e) { alert(e.message); x.disabled = false; } }));
     document.querySelectorAll('[data-rj]').forEach((x) => (x.onclick = async () => { const note = prompt('Why is it rejected? (the person who asked sees this)'); if (note === null) return; try { await api('/api/changes', { action: 'decide', id: +x.dataset.rj, approve: false, note }); toast('Rejected.'); changesPage(); } catch (e) { alert(e.message); } }));
+  }
+
+  // Ageing & cancellation notices (Rafi Sir, 1 Dec 2026): flats whose oldest unpaid instalment is older than 30/60/90/120
+  // days; tick buyers to send the notice of default and intention to cancel (as per the agreement where registered, as per
+  // the allotment letter where not), by email from legal@ and as one PDF to print for registered post.
+  async function noticesPage() {
+    const [L, N] = await Promise.all([api(`/api/ledger?project=${proj}`), api(`/api/notices?project=${proj}`)]);
+    const notice = new Map(N.rows.map((n) => [n.booking_id, n]));
+    const st = JSON.parse(store.get('erp_notices') || '{}');
+    const f = { days: st.days || 90, show: st.show || 'all', q: '' };
+    const picked = new Set();
+    const all = L.rows.filter((r) => toNum(r.overdue) > 0 && r.days_overdue != null && !r.sample);
+    const tdy = todayIso();
+    const state = (r) => { const n = notice.get(r.booking_id); if (!n) return null; return { n, over: String(n.cure_until).slice(0, 10) < tdy }; };
+    const counts = [30, 60, 90, 120].map((t) => { const x = all.filter((r) => r.days_overdue > t); return [t, x.length, x.reduce((a, r) => a + toNum(r.overdue), 0)]; });
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Ageing &amp; cancellation notices</h1><p class="muted">Flats whose oldest unpaid instalment is older than the days you pick. Tick buyers to send a notice of default and intention to cancel: by email from ${esc(N.legal || 'the legal@ mailbox')} and as one PDF to print for registered post. The buyer gets ${N.cureDays} days; the cancellation itself still goes to Management.</p></div>
+        <div class="actions" style="margin:0"><a class="btn ghost" id="ntX" href="#">Export to Excel</a></div></div>
+      ${N.legal ? '' : '<div class="panel" style="border-color:#E8B04A"><b>The legal@ mailbox is not connected yet.</b> Notices can be saved and printed; email starts once LEGAL_SMTP_USER and LEGAL_SMTP_PASS are added in Vercel.</div>'}
+      <div class="kpis" id="ntK">${counts.map(([t, n, a]) => `<button type="button" class="kpi ntk ${t === f.days ? 'on' : ''}" data-t="${t}" style="text-align:left;cursor:pointer"><b>${n} flats</b><span>over ${t} days · ${cr(a)} overdue</span></button>`).join('')}</div>
+      <div class="panel"><div class="row no-print" style="grid-template-columns:160px 200px 1fr;gap:10px;align-items:end">
+        <div><label>Overdue more than</label><select id="ntD">${[30, 60, 90, 120].map((t) => `<option value="${t}" ${t === f.days ? 'selected' : ''}>${t} days</option>`).join('')}</select></div>
+        <div><label>Notice</label><select id="ntS"><option value="all">All</option><option value="none">No notice yet</option><option value="sent">Notice sent, period running</option><option value="over">Period over: ready to cancel</option></select></div>
+        <div><label>Search</label><input id="ntQ" placeholder="Flat or buyer"></div></div>
+        <p class="small muted" id="ntN" style="margin:8px 0"></p><div class="table-wrap" id="ntT"></div></div>
+      <div class="sticky-act no-print" id="ntA" hidden style="position:sticky;bottom:0;background:var(--panel,#fff);border-top:1px solid #ddd;padding:10px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <b id="ntC"></b><div class="actions" style="margin:0"><button class="ghost" id="ntClr">Clear</button><button class="ghost" id="ntPv">See the notice</button>${N.canSend ? '<button id="ntGo">Send notices…</button>' : '<span class="small muted">Head CRM or Management sends the notices.</span>'}</div></div>`;
+    $('#ntS').value = f.show;
+    const list = () => all.filter((r) => r.days_overdue > f.days).filter((r) => { const s = state(r); return f.show === 'all' || (f.show === 'none' && !s) || (f.show === 'sent' && s && !s.over) || (f.show === 'over' && s && s.over); })
+      .filter((r) => !f.q || `${r.unit_no} ${r.buyers}`.toLowerCase().includes(f.q)).sort((a, b) => b.days_overdue - a.days_overdue);
+    const pill = (d) => `<span class="pill ${d > 120 ? 'bad' : d > 90 ? 'warn' : 'grey'}">${d}</span>`;
+    const stTxt = (r) => { const s = state(r); if (!s) return '—'; const n = s.n; return `<span class="pill ${s.over ? 'bad' : 'warn'}" title="${esc(n.ref_no)}">${s.over ? 'Ready to cancel' : 'Sent ' + fmtD(String(n.notice_date).slice(0, 10))}</span><div class="small muted">${n.emailed_to ? 'emailed' : n.email_error ? esc(n.email_error) : 'not emailed'}${n.printed_at ? ' · printed' : ''} · till ${fmtD(String(n.cure_until).slice(0, 10))}</div>`; };
+    const act = () => { const n = picked.size, a = all.filter((r) => picked.has(r.booking_id)).reduce((x, r) => x + toNum(r.overdue), 0); $('#ntA').hidden = !n; $('#ntC').textContent = `${n} flat${n > 1 ? 's' : ''} ticked · ${cr(a)} overdue`; };
+    const draw = () => {
+      const R = list();
+      for (const id of [...picked]) if (!R.some((r) => r.booking_id === id)) picked.delete(id);
+      $('#ntN').textContent = `${R.length} flats · ${cr(R.reduce((a, r) => a + toNum(r.overdue), 0))} overdue · tap a flat to open it`;
+      $('#ntT').innerHTML = `<table><tr><th><input type="checkbox" id="ntAll" style="width:auto" aria-label="Tick all"></th><th>Flat</th><th>Buyer</th><th class="num">Agreement value</th><th class="num">Received</th><th class="num">Overdue</th><th class="num">Days</th><th>Oldest unpaid</th><th>Last receipt</th><th>Notice</th></tr>
+        ${R.map((r) => `<tr><td><input type="checkbox" class="ntc" data-b="${r.booking_id}" ${picked.has(r.booking_id) ? 'checked' : ''} style="width:auto" aria-label="Tick ${esc(r.unit_no)}"></td><td><a href="#/booking/${r.booking_id}"><b>${esc(r.unit_no)}</b></a></td><td>${esc(r.buyers || '')}</td><td class="num">${inr(r.agreement_value)}</td><td class="num">${inr(toNum(r.received_av) + toNum(r.received_tds))}</td><td class="num"><b>${inr(r.overdue)}</b></td><td class="num">${pill(r.days_overdue)}</td><td>${esc(r.oldest_stage || '')}</td><td>${r.last_receipt ? fmtD(String(r.last_receipt).slice(0, 10)) : '—'}</td><td>${stTxt(r)}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">No flats past this many days.</td></tr>'}</table>`;
+      $('#ntAll').checked = R.length && R.every((r) => picked.has(r.booking_id));
+      $('#ntAll').onchange = (e) => { R.forEach((r) => (e.target.checked ? picked.add(r.booking_id) : picked.delete(r.booking_id))); draw(); };
+      document.querySelectorAll('.ntc').forEach((c) => (c.onchange = () => { c.checked ? picked.add(+c.dataset.b) : picked.delete(+c.dataset.b); act(); }));
+      document.querySelectorAll('.ntk').forEach((b) => b.classList.toggle('on', +b.dataset.t === f.days));
+      act(); store.set('erp_notices', JSON.stringify({ days: f.days, show: f.show }));
+    };
+    $('#ntD').onchange = (e) => { f.days = +e.target.value; draw(); };
+    document.querySelectorAll('.ntk').forEach((b) => (b.onclick = () => { f.days = +b.dataset.t; $('#ntD').value = String(f.days); draw(); }));
+    $('#ntS').onchange = (e) => { f.show = e.target.value; draw(); };
+    $('#ntQ').oninput = (e) => { f.q = e.target.value.trim().toLowerCase(); draw(); };
+    $('#ntClr').onclick = () => { picked.clear(); draw(); };
+    $('#ntPv').onclick = () => { const id = [...picked][0]; if (id) window.open(`/api/notices?preview=${id}`, '_blank'); };
+    $('#ntX').onclick = (e) => { e.preventDefault(); const R = list(); const rows = [['Flat', 'Buyer', 'Agreement value', 'Received', 'Overdue', 'Days', 'Oldest unpaid', 'Notice', 'Notice ref', 'Period ends'], ...R.map((r) => { const s = state(r); return [r.unit_no, r.buyers, toNum(r.agreement_value), toNum(r.received_av) + toNum(r.received_tds), toNum(r.overdue), r.days_overdue, r.oldest_stage || '', s ? (s.over ? 'Ready to cancel' : 'Sent') : '', s ? s.n.ref_no : '', s ? String(s.n.cure_until).slice(0, 10) : '']; })];
+      const csvTxt = rows.map((x) => x.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csvTxt], { type: 'text/csv' })); a.download = `Ageing over ${f.days} days ${tdy}.csv`; a.click(); };
+    if ($('#ntGo')) $('#ntGo').onclick = () => {
+      const R = all.filter((r) => picked.has(r.booking_id)), again = R.filter((r) => state(r));
+      dialog(`<h2>Send ${R.length} notice${R.length > 1 ? 's' : ''} of default</h2>
+        <p class="muted">${R.map((r) => esc(r.unit_no)).join(', ')} · ${cr(R.reduce((a, r) => a + toNum(r.overdue), 0))} overdue.</p>
+        <p class="small">Each buyer gets their own notice on the letterhead: as per the agreement where it is registered, as per the allotment letter where it is not. It gives ${N.cureDays} days to pay. Each is saved with its reference and shown on the flat's history.</p>
+        ${again.length ? `<p class="small" style="color:#B42318">${again.map((r) => esc(r.unit_no)).join(', ')} already had a notice; a new one will be sent.</p>` : ''}
+        <label class="check"><input type="checkbox" name="email" ${N.legal ? 'checked' : 'disabled'}> Email each buyer from ${esc(N.legal || 'legal@ (not connected yet)')}</label>
+        <p class="small muted">Then press "Print for post" in the next window for one PDF of all the notices and the address sheet.</p>`,
+      async (x) => {
+        const r = await api('/api/notices', { action: 'send', bookingIds: R.map((y) => y.booking_id), email: x.email === 'on' });
+        const ok = r.results.filter((y) => y.noticeId), bad = r.results.filter((y) => y.error);
+        const ids = ok.map((y) => y.noticeId).join(',');
+        setTimeout(() => dialog(`<h2>${ok.length} notice${ok.length === 1 ? '' : 's'} saved</h2>
+          <p>${ok.filter((y) => y.emailedTo).length} emailed.</p>
+          ${bad.length ? `<ul class="small">${bad.map((y) => `<li><b>${esc(y.unit || '')}</b> ${esc(y.error)}</li>`).join('')}</ul>` : ''}
+          ${ids ? `<p><a class="btn" target="_blank" rel="noopener" href="/api/notices?print=${ids}">Print for post (one PDF with the address sheet)</a></p>` : ''}`, async () => {}), 50);
+        picked.clear(); noticesPage();
+      });
+    };
+    draw();
   }
 
   async function duesPage() {
