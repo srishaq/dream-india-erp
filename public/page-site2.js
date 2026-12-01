@@ -7,7 +7,7 @@ const ACTS=[{k:"block",n:"Blockwork"},{k:"elec",n:"Electrical conduits"},{k:"plu
 const MATS=[{k:"rmc",n:"RMC",u:"m³"},{k:"steel",n:"Reinforcement steel",u:"MT"},{k:"cement",n:"Cement",u:"bags"},{k:"blocks",n:"AAC blocks",u:"nos"},{k:"sand",n:"Sand",u:"brass"},{k:"agg",n:"Aggregate",u:"brass"},{k:"other",n:"Other",u:""}];
 const DEFAULT_TRADES=["Carpenter","Steel fixer","Helper / labour","Mason","Welder","Excavator operator"];
 const WEATHER=["Clear","Light rain","Heavy rain — work stopped"];
-const VIEWS=[["overview","Overview"],["stacks","Buildings"],["reports","Reports"],["dpr","Daily reports"],["slabs","Slab cycle"],["works","Floor-wise works"],["materials","Materials"],["pours","Pours & cubes"],["issues","Hindrances"],["today","Staff view"]];
+const VIEWS=[["overview","Overview"],["stacks","Buildings"],["reports","Reports"],["dpr","Daily reports"],["slabs","Slab cycle"],["works","Floor-wise works"],["materials","Materials"],["deliveries","Deliveries"],["pours","Pours & cubes"],["issues","Hindrances"],["today","Staff view"]];
 // Site Engineers and the Site Team (can update, not the Site Head) start on the simple Today page
 // and see only that tab, unless they choose to open the full dashboard on this phone.
 // Everyone on site, the Site Head too (Rafi Sir, 1 Dec 2026), opens on the simple Today page; the full dashboard is a
@@ -16,7 +16,7 @@ let SHOW_ALL=false;try{SHOW_ALL=localStorage.getItem("dsSiteFull")==="1";}catch(
 const SITE_ROLES=["site_head","site_engineer","site_team"];
 const siteRole=()=>SITE_ROLES.includes(S.role);
 const staffMode=()=>S.canWrite!==false&&(!S.canEdit||siteRole())&&!SHOW_ALL;
-const navViews=()=>staffMode()?[["today","Today"]]:siteRole()?[...VIEWS,["simple","Simple view"]]:VIEWS;
+const navViews=()=>staffMode()?[["today","Today"],["deliveries","Deliveries"]]:siteRole()?[...VIEWS,["simple","Simple view"]]:VIEWS;
 const homeView=()=>staffMode()?"today":"overview";
 document.getElementById("conds").innerHTML=CONDITIONS.map(c=>`<li>${c}</li>`).join("");
 
@@ -234,7 +234,7 @@ function render(){
   $("#nav").innerHTML=navViews().map(([k,l])=>`<a href="#${k}" data-view="${k}" ${S.view===k?'aria-current="page"':""}>${icon(k)}${l}</a>`).join("");
   $("#dprBtn").innerHTML=`${icon("dpr")}${getDpr(todayIso())?"Today's DPR":"Submit DPR"}`;
   $("#dprBtn").hidden=!canW()||simple;
-  const fn={today:vToday,overview:vOverview,stacks:vStacks,reports:vReports,dpr:vDpr,slabs:vSlabs,works:vWorks,materials:vMaterials,pours:vPours,issues:vIssues}[S.view]||vOverview;
+  const fn={today:vToday,deliveries:vDeliveries,overview:vOverview,stacks:vStacks,reports:vReports,dpr:vDpr,slabs:vSlabs,works:vWorks,materials:vMaterials,pours:vPours,issues:vIssues}[S.view]||vOverview;
   app.innerHTML=`<div class="view">${fn(cs)}</div>`;
   if(S.view==="issues"||S.view==="overview")renderFeed();
   if(simple)renderTodayName();
@@ -257,6 +257,7 @@ const IC={
   reports:'<path d="M4 20V11M10 20V5M16 20v-6M2 20h20"/>'
 };
 IC.pours=IC.mixer;IC.cube='<path d="M12 2 3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5M12 12v10"/>';
+IC.deliveries=IC.deliveries||IC.materials||"";
 const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]||""}</svg>`;
 function ring(done,total,col){const r=26,C=2*Math.PI*r,p=total?done/total:0;
   return `<svg class="ring" width="68" height="68" viewBox="0 0 68 68" aria-hidden="true"><circle cx="34" cy="34" r="${r}" fill="none" stroke="#EEF0EC" stroke-width="8"/>${p>0?`<circle cx="34" cy="34" r="${r}" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${Math.max(C*p,1).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 34 34)"/>`:""}<text x="34" y="39" text-anchor="middle" font-size="15" font-weight="800" fill="#140C59">${Math.round(p*100)}%</text></svg>`;}
@@ -740,6 +741,16 @@ function todayItems(){
   const m=S.mats[T];if(m)for(const i of Object.values(m.items||{}))if(!i.void){const mt=MATS.find(x=>x.k===i.material)||MATS[6];out.push(`${i.type==="used"?"Used":"Received"} ${fmtQty(+i.qty||0)} ${esc(i.unit||mt.u)} ${esc(i.material==="other"?(i.spec||"material"):mt.n)}`);}
   return out;
 }
+/* ---- Deliveries expected: its own tab (Rafi Sir, 1 Dec 2026), not on the Today page ---- */
+function vDeliveries(){
+  if(!PO.data&&!PO.busy&&!PO.off)poLoad().then(()=>{if(S.view==="deliveries")render();}).catch(()=>{});
+  if(!PO.data)return `<section class="panel"><p class="muted" style="margin:0">${PO.off?"Purchase is not available for your login.":"Loading the deliveries…"}</p></section>`;
+  const exp=poExpected(),w=canW();
+  const by={};for(const o of exp){(by[o.material]=by[o.material]||[]).push(o);}
+  return `<section class="panel"><div class="panel-head"><div><h3>${L("Deliveries expected")}</h3><p>Everything Purchase has ordered for the site and not yet marked received. ${w?"When the truck arrives, tap It came and take a photo of the challan.":""}</p></div></div>
+    ${exp.length?Object.keys(by).sort().map(m=>`<h4 style="margin:10px 0 6px">${esc(m)} <span class="muted" style="font-weight:500">· ${by[m].length}</span></h4><ul class="dlist">${by[m].map(o=>`<li><button type="button" ${w?`data-prcv="${esc(o.id)}"`:"disabled"}><span><b>${esc(o.material)} ${esc(o.spec)}</b><small>${esc(o.no)} · ${fmtQty(o.order.qty)} ${esc(o.unit)} from ${esc(o.order.vendor||"vendor")} · ordered ${fmtS((o.order.at||"").slice(0,10))}</small></span>${w?`<em>${L("It came")}</em>`:""}</button></li>`).join("")}</ul>`).join(""):`<p class="muted" style="margin:0">Nothing waiting. Every order has been received.</p>`}
+  </section>`;
+}
 function vToday(cs){
   const T=todayIso(),d=getDpr(T),w=canW();
   const tick=icon("check");
@@ -758,13 +769,11 @@ function vToday(cs){
       ${tile('data-qdpr="1"',"dpr",d?L("Daily report ✓"):L("Daily report"),d?`Sent · ${d.total||0} workers`:L("Same as yesterday, change what is different"),d?"ok":"")}
       ${tile('data-newh="1"',"issues",L("Report a problem"),L("With a photo"),"warn")}
     </section>`:"";
-  const expPanel=exp.length?`<section class="panel"><div class="panel-head"><h3>${L("Deliveries expected")}</h3></div><ul class="dlist">${exp.map(o=>`<li><button type="button" data-prcv="${esc(o.id)}"><span><b>${esc(o.material)} ${esc(o.spec)}</b><small>${esc(o.no)} · ${fmtQty(o.order.qty)} ${esc(o.unit)} from ${esc(o.order.vendor||"vendor")} · ordered ${fmtS((o.order.at||"").slice(0,10))}</small></span><em>${L("It came")}</em></button></li>`).join("")}</ul></section>`:"";
   const ST={pending_approval:["wait","Waiting for Management"],requested:["go","Approved, Purchase to order"],ordered:["go","Ordered"],rejected:["no","Rejected"],cancelled:["no","Cancelled"]};
   const minePanel=mine.length?`<section class="panel"><div class="panel-head"><h3>${L("Your requests")}</h3></div><ul class="dlist mine">${mine.map(o=>{const st=ST[o.status]||["go",o.status];return `<li><div><span><b>${esc(o.material)} ${esc(o.spec)}</b><small>${esc(o.no)} · ${fmtQty(o.qty)} ${esc(o.unit)} for ${esc(o.building)} ${esc(o.floor)}</small>${o.status==="rejected"&&o.approval&&o.approval.note?`<small class="why">Reason: ${esc(o.approval.note)}</small>`:""}</span><i class="tag ${st[0]}">${st[1]}</i></div></li>`}).join("")}</ul></section>`:"";
   return `<section class="st-hello"><h1 id="stHello">Hello</h1><p>${wd(T)} ${fmt(T)} · ${d?L("Daily report done. Keep updating as work moves."):L("Tap what you need. The daily report is due by 6 pm.")}</p>${langSwitch()}</section>
   ${four}
   ${(()=>{const cd=cubesDue();return cd.length?`<section class="panel"><div class="panel-head"><h3>${L("Cube tests due")}</h3></div><ul class="dlist">${cd.map(({p,k,c})=>`<li><button type="button" data-cube="${esc(p.id)}:${k}"><span><b>${k==="d7"?"7-day":"28-day"} test · ${esc(p.grade)}</b><small>${esc(slabLabel(p.tower,p.slab))} · poured ${fmtS(p.date)} · ${c.late?"was due "+fmtS(c.due):"due today"}</small></span><em>${L("Enter result")}</em></button></li>`).join("")}</ul></section>`:"";})()}
-  ${expPanel}
   <section class="panel"><div class="panel-head"><h3>${L("Slab work")}</h3></div><p class="muted" style="margin:0 0 10px">${L("Tap the stage each slab has reached today.")}</p>${blds||`<p class="muted" style="margin:0">${L("All slabs are cast.")}</p>`}</section>
   ${minePanel}
   <section class="panel"><div class="panel-head"><h3>${L("Done today")}</h3></div>
