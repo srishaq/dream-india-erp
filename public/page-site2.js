@@ -7,14 +7,73 @@ const ACTS=[{k:"block",n:"Blockwork"},{k:"elec",n:"Electrical conduits"},{k:"plu
 const MATS=[{k:"rmc",n:"RMC",u:"m³"},{k:"steel",n:"Reinforcement steel",u:"MT"},{k:"cement",n:"Cement",u:"bags"},{k:"blocks",n:"AAC blocks",u:"nos"},{k:"sand",n:"Sand",u:"brass"},{k:"agg",n:"Aggregate",u:"brass"},{k:"other",n:"Other",u:""}];
 const DEFAULT_TRADES=["Carpenter","Steel fixer","Helper / labour","Mason","Welder","Excavator operator"];
 const WEATHER=["Clear","Light rain","Heavy rain — work stopped"];
-const VIEWS=[["overview","Overview"],["reports","Reports"],["dpr","Daily reports"],["slabs","Slab cycle"],["works","Floor-wise works"],["materials","Materials"],["pours","Pours & cubes"],["issues","Hindrances"],["today","Staff view"]];
+const VIEWS=[["overview","Overview"],["stacks","Buildings"],["reports","Reports"],["dpr","Daily reports"],["slabs","Slab cycle"],["works","Floor-wise works"],["materials","Materials"],["pours","Pours & cubes"],["issues","Hindrances"],["today","Staff view"]];
 // Site Engineers and the Site Team (can update, not the Site Head) start on the simple Today page
 // and see only that tab, unless they choose to open the full dashboard on this phone.
+// Everyone on site, the Site Head too (Rafi Sir, 1 Dec 2026), opens on the simple Today page; the full dashboard is a
+// tap away ("Full dashboard") and "Simple view" brings them back. Admin and Management open on the Overview.
 let SHOW_ALL=false;try{SHOW_ALL=localStorage.getItem("dsSiteFull")==="1";}catch(e){}
-const staffMode=()=>S.canWrite!==false&&!S.canEdit&&!SHOW_ALL;
-const navViews=()=>staffMode()?[["today","Today"]]:VIEWS;
+const SITE_ROLES=["site_head","site_engineer","site_team"];
+const siteRole=()=>SITE_ROLES.includes(S.role);
+const staffMode=()=>S.canWrite!==false&&(!S.canEdit||siteRole())&&!SHOW_ALL;
+const navViews=()=>staffMode()?[["today","Today"]]:siteRole()?[...VIEWS,["simple","Simple view"]]:VIEWS;
 const homeView=()=>staffMode()?"today":"overview";
 document.getElementById("conds").innerHTML=CONDITIONS.map(c=>`<li>${c}</li>`).join("");
+
+/* ---- site screens in Hindi or Marathi (Rafi Sir, 1 Dec 2026). Labels only: what is saved stays in English. ---- */
+const LANGS=[["en","English"],["hi","हिंदी"],["mr","मराठी"]];
+let LANG="en";try{LANG=localStorage.getItem("dsSiteLang")||"en";}catch(e){}
+const TR={
+"Request material":["सामान मंगाएं","साहित्य मागवा"],
+"Steel, RMC, cement, anything":["स्टील, RMC, सीमेंट, कुछ भी","स्टील, RMC, सिमेंट, काहीही"],
+"Material came in":["सामान आया","साहित्य आले"],
+"Photo of the challan":["चालान की फोटो","चलनाचा फोटो"],
+"Daily report":["दैनिक रिपोर्ट","दैनिक अहवाल"],
+"Daily report ✓":["दैनिक रिपोर्ट ✓","दैनिक अहवाल ✓"],
+"Workers and work done today":["आज के मज़दूर और काम","आजचे कामगार आणि काम"],
+"Same as yesterday, change what is different":["कल जैसा, जो बदला वो बदलें","कालसारखे, जे बदलले ते बदला"],
+"Report a problem":["समस्या बताएं","अडचण कळवा"],
+"With a photo":["फोटो के साथ","फोटोसह"],
+"Deliveries expected":["आने वाली डिलीवरी","येणाऱ्या डिलिव्हरी"],
+"It came":["आ गया","आले"],
+"Slab work":["स्लैब का काम","स्लॅबचे काम"],
+"Tap the stage each slab has reached today.":["आज हर स्लैब किस स्टेज पर पहुंचा, उस पर टैप करें।","आज प्रत्येक स्लॅब कोणत्या टप्प्यावर आला ते टॅप करा."],
+"All slabs are cast.":["सारे स्लैब ढल गए।","सर्व स्लॅब ओतले गेले."],
+"Your requests":["आपकी मांगें","तुमच्या मागण्या"],
+"Done today":["आज हुआ","आज झाले"],
+"Nothing entered yet today.":["आज अभी कुछ नहीं भरा।","आज अजून काही भरले नाही."],
+"Log material used":["इस्तेमाल हुआ सामान लिखें","वापरलेले साहित्य नोंदवा"],
+"Open the full dashboard":["पूरा डैशबोर्ड खोलें","पूर्ण डॅशबोर्ड उघडा"],
+"Tap what you need. The daily report is due by 6 pm.":["जो चाहिए उस पर टैप करें। दैनिक रिपोर्ट शाम 6 बजे तक भेजें।","हवे ते टॅप करा. दैनिक अहवाल संध्याकाळी 6 पर्यंत पाठवा."],
+"Daily report done. Keep updating as work moves.":["दैनिक रिपोर्ट भेज दी। काम बढ़ने पर अपडेट करते रहें।","दैनिक अहवाल पाठवला. काम पुढे जाईल तसे अपडेट करा."],
+"Now":["अभी","आता"],
+"Not started":["शुरू नहीं हुआ","सुरू झाले नाही"],
+"Shuttering":["शटरिंग","शटरिंग"],"Steel fixing":["स्टील बांधना","स्टील बांधणी"],"MEP sleeves":["MEP स्लीव","MEP स्लीव्ह"],"Pre-pour checks":["ढलाई से पहले जांच","ओतण्यापूर्वी तपासणी"],"Concreting":["कंक्रीट","काँक्रीटिंग"],"Cast":["ढलाई पूरी","ओतले"],
+"Cube tests due":["क्यूब टेस्ट बाकी","क्यूब टेस्ट बाकी"],"Enter result":["नतीजा भरें","निकाल भरा"],
+"Today's report":["आज की रिपोर्ट","आजचा अहवाल"],
+"Filled from yesterday's report. Change only what is different, then send.":["कल की रिपोर्ट से भरा है। जो अलग है सिर्फ वो बदलें, फिर भेजें।","कालच्या अहवालातून भरले आहे. जे वेगळे आहे तेच बदला, मग पाठवा."],
+"Today's report is already sent. Change anything and save again.":["आज की रिपोर्ट भेजी जा चुकी है। कुछ भी बदलें और फिर सेव करें।","आजचा अहवाल पाठवला आहे. काहीही बदला आणि पुन्हा सेव्ह करा."],
+"Weather":["मौसम","हवामान"],"Clear":["साफ़","स्वच्छ"],"Light rain":["हल्की बारिश","हलका पाऊस"],"Heavy rain":["तेज़ बारिश","जोरदार पाऊस"],
+"Workers on site":["साइट पर मज़दूर","साइटवर कामगार"],"Total":["कुल","एकूण"],
+"Carpenter":["कारपेंटर","सुतार"],"Steel fixer":["स्टील फिटर","स्टील फिटर"],"Helper / labour":["हेल्पर / मज़दूर","हेल्पर / मजूर"],"Mason":["मिस्त्री","गवंडी"],"Welder":["वेल्डर","वेल्डर"],"Excavator operator":["एक्सकेवेटर ऑपरेटर","एक्स्कॅव्हेटर ऑपरेटर"],"All workers":["सभी मज़दूर","सर्व कामगार"],
+"Work done today":["आज का काम","आजचे काम"],"Tap the work that happened. Yesterday's work is already ticked.":["जो काम हुआ उस पर टैप करें। कल का काम पहले से टिक है।","जे काम झाले ते टॅप करा. कालचे काम आधीच टिक आहे."],
+"Other work (one per line)":["और काम (हर लाइन में एक)","इतर काम (प्रत्येक ओळीत एक)"],
+"Site-wide":["पूरी साइट","संपूर्ण साइट"],
+"Any problem today? (optional)":["आज कोई समस्या? (ज़रूरी नहीं)","आज काही अडचण? (ऐच्छिक)"],
+"Send report":["रिपोर्ट भेजें","अहवाल पाठवा"],"Save report":["रिपोर्ट सेव करें","अहवाल सेव्ह करा"],"Cancel":["रद्द करें","रद्द करा"],"Detailed form":["पूरा फॉर्म","सविस्तर फॉर्म"],
+"Casting":["ढलाई (कास्टिंग)","ओतकाम (कास्टिंग)"],
+"Column shuttering":["कॉलम शटरिंग","कॉलम शटरिंग"],"Beam bottom & slab shuttering":["बीम बॉटम और स्लैब शटरिंग","बीम बॉटम व स्लॅब शटरिंग"],"Lift column shuttering":["लिफ्ट कॉलम शटरिंग","लिफ्ट कॉलम शटरिंग"],"De-shuttering":["शटरिंग खोलना","शटरिंग काढणे"],
+"Steel cutting & bending":["स्टील कटिंग और बेंडिंग","स्टील कटिंग व बेंडिंग"],"Column steel binding":["कॉलम स्टील बांधना","कॉलम स्टील बांधणी"],"Beam steel binding":["बीम स्टील बांधना","बीम स्टील बांधणी"],"Slab steel binding":["स्लैब स्टील बांधना","स्लॅब स्टील बांधणी"],
+"MEP sleeves & conduits":["MEP स्लीव और कंड्युट","MEP स्लीव्ह व कंड्युट"],"Platform making for casting":["ढलाई के लिए प्लेटफॉर्म","ओतकामासाठी प्लॅटफॉर्म"],
+"Dewatering":["पानी निकालना","पाणी उपसणे"],"Curing":["क्योरिंग","क्युरिंग"],"Material shifting":["सामान शिफ्ट करना","साहित्य हलवणे"],"Housekeeping":["साफ़-सफ़ाई","साफसफाई"],"Chipping":["चिपिंग","चिपिंग"],"Tie-rod hole filling":["टाई-रॉड छेद भरना","टाय-रॉड छिद्र भरणे"],"Tower crane maintenance":["टावर क्रेन मेंटेनेंस","टॉवर क्रेन देखभाल"],"Retaining wall work":["रिटेनिंग वॉल का काम","रिटेनिंग वॉलचे काम"],
+"Enter the number of workers or tick at least one piece of work.":["मज़दूरों की संख्या भरें या कम से कम एक काम टिक करें।","कामगारांची संख्या भरा किंवा किमान एक काम टिक करा."],
+"Sending…":["भेज रहे हैं…","पाठवत आहे…"],"Today's report sent":["आज की रिपोर्ट भेज दी","आजचा अहवाल पाठवला"],
+"Was this slab cast today?":["क्या आज यह स्लैब ढला?","आज हा स्लॅब ओतला का?"],
+"Slab cast":["स्लैब ढल गया","स्लॅब ओतला"],"Date the slab was cast":["स्लैब ढलने की तारीख","स्लॅब ओतल्याची तारीख"],"Date this stage was reached":["यह स्टेज किस तारीख को पहुंचा","हा टप्पा कोणत्या तारखेला आला"],"When did work on this slab start?":["इस स्लैब का काम कब शुरू हुआ?","या स्लॅबचे काम कधी सुरू झाले?"],"Save":["सेव करें","सेव्ह करा"],
+"Simple view":["आसान स्क्रीन","सोपी स्क्रीन"],
+};
+const L=k=>{if(LANG==="en")return k;const t=TR[k];return t?(LANG==="hi"?t[0]:t[1]):k;};
+const langSwitch=()=>`<div class="langsw" role="group" aria-label="Language">${LANGS.map(([k,n])=>`<button type="button" data-lang-set="${k}" aria-pressed="${LANG===k}">${n}</button>`).join("")}</div>`;
 
 /* ================= helpers ================= */
 const $=s=>document.querySelector(s);
@@ -175,13 +234,15 @@ function render(){
   $("#nav").innerHTML=navViews().map(([k,l])=>`<a href="#${k}" data-view="${k}" ${S.view===k?'aria-current="page"':""}>${icon(k)}${l}</a>`).join("");
   $("#dprBtn").innerHTML=`${icon("dpr")}${getDpr(todayIso())?"Today's DPR":"Submit DPR"}`;
   $("#dprBtn").hidden=!canW()||simple;
-  const fn={today:vToday,overview:vOverview,reports:vReports,dpr:vDpr,slabs:vSlabs,works:vWorks,materials:vMaterials,pours:vPours,issues:vIssues}[S.view]||vOverview;
+  const fn={today:vToday,overview:vOverview,stacks:vStacks,reports:vReports,dpr:vDpr,slabs:vSlabs,works:vWorks,materials:vMaterials,pours:vPours,issues:vIssues}[S.view]||vOverview;
   app.innerHTML=`<div class="view">${fn(cs)}</div>`;
   if(S.view==="issues"||S.view==="overview")renderFeed();
   if(simple)renderTodayName();
 }
 
 const IC={
+  stacks:'<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M6 7h12M6 11h12M6 15h12M3 21h18"/>',
+  simple:'<path d="M4 12h16M12 4v16"/>',
   overview:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   dpr:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h6M9 18h3"/>',
   slabs:'<path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="M2 13l10 5 10-5M2 17.5l10 5 10-5"/>',
@@ -199,6 +260,54 @@ IC.pours=IC.mixer;IC.cube='<path d="M12 2 3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7
 const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]||""}</svg>`;
 function ring(done,total,col){const r=26,C=2*Math.PI*r,p=total?done/total:0;
   return `<svg class="ring" width="68" height="68" viewBox="0 0 68 68" aria-hidden="true"><circle cx="34" cy="34" r="${r}" fill="none" stroke="#EEF0EC" stroke-width="8"/>${p>0?`<circle cx="34" cy="34" r="${r}" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${Math.max(C*p,1).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 34 34)"/>`:""}<text x="34" y="39" text-anchor="middle" font-size="15" font-weight="800" fill="#140C59">${Math.round(p*100)}%</text></svg>`;}
+/* ---- Buildings: each building floor by floor, and a timeline (Rafi Sir, 1 Dec 2026) ---- */
+function stackSvg(c){
+  const n=c.rows.length, fh=n>40?9:11, bw=110, bx=78, W=bx+bw+150, base=n*fh+14, H=base+10;
+  let g="";
+  c.rows.forEach((r,i)=>{
+    const y=base-(i+1)*fh, top=r.name.startsWith("OHT")?bw*.5:bw;
+    let fill="var(--surface)",stroke="var(--line-strong)",sw=1,dash="";
+    if(r.status==="cast"){fill=tcol(c.t.key);stroke="none";}
+    else if(r.status==="progress"){fill="var(--prog-fill)";stroke="none";}
+    else if(r.flag==="latestart"){stroke="var(--late)";sw=1.6;dash=' stroke-dasharray="3 2"';}
+    const tip=`${c.t.name} · ${r.name}: ${r.status==="cast"?"cast "+fmtN(r.fe):r.status==="progress"?stageName(r.p)+", cast forecast "+fmtN(r.fe):"plan cast "+fmt(r.planEnd)+(r.flag==="latestart"?" · should have started "+fmt(r.planStart):"")}`;
+    g+=`<g class="stk-f" data-stk="${r.id}" tabindex="0" role="button" aria-label="${esc(tip)}"><rect x="${bx+(bw-top)/2}" y="${y+.7}" width="${top}" height="${fh-1.4}" rx="1.5" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}><title>${esc(tip)}</title></rect>${/Refuge/i.test(r.name)?`<rect x="${bx+(bw-top)/2}" y="${y+fh/2-.5}" width="${top}" height="1" fill="var(--faint)" opacity=".6"/>`:""}</g>`;
+    if(i%5===0||i===n-1||r===c.cur)g+=`<text x="${bx+bw+8}" y="${y+fh-2}" font-size="10" fill="${r===c.cur?"var(--text)":"var(--muted)"}" font-weight="${r===c.cur?700:400}">${esc(r.name.replace(/ Slab| \((A|B)-Wing\)| \(Refuge\)/g,""))} · ${r.status==="cast"?"cast "+fmtS(n2d(r.fe)):fmtS(r.planEnd)}${r===c.cur?" ◀ now":""}</text>`;
+  });
+  if(c.planDone>0){const py=base-c.planDone*fh;g+=`<line x1="${bx-16}" x2="${bx+bw+4}" y1="${py}" y2="${py}" stroke="var(--late)" stroke-width="1.5" stroke-dasharray="5 3"/><text x="${bx-18}" y="${py+3}" font-size="10" text-anchor="end" fill="var(--late)" font-weight="700">plan today</text>`;}
+  g+=`<line x1="6" x2="${bx+bw+20}" y1="${base}" y2="${base}" stroke="var(--text)" stroke-width="2.2"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="stk-svg" role="img" aria-label="${esc(c.t.name)}: ${c.cast} of ${n} slabs cast">${g}</svg>`;
+}
+function ganttSvg(cs){
+  const firsts=cs.map(c=>c.rows.map(r=>r.ps??r.fs).filter(x=>x!=null)).flat(), lasts=cs.map(c=>Math.max(c.last.fe,c.last.pe||0));
+  const T=d2n(todayIso()), a0=Math.min(T-30,...firsts), b0=Math.max(...lasts)+20;
+  const W=1000,L=118,R=W-14,rowH=58,top=34,H=top+cs.length*rowH+30, X=n=>L+(n-a0)/(b0-a0)*(R-L);
+  let g="";
+  const sd=new Date(a0*DAY);let y=sd.getUTCFullYear(),m=sd.getUTCMonth()+1;
+  for(;;m++){if(m>11){m=0;y++;}const n=Math.round(Date.UTC(y,m,1)/DAY);if(n>b0)break;const x=X(n);
+    g+=`<line x1="${x}" x2="${x}" y1="${top-8}" y2="${H-24}" stroke="var(--line-soft)" stroke-width="${m===0?1.4:.7}"/>`;
+    if(m===0||m===6)g+=`<text x="${x+3}" y="${top-14}" font-size="11" fill="var(--muted)">${MON[m]} ${y}</text>`;}
+  cs.forEach((c,i)=>{const y0=top+i*rowH, col=tcol(c.t.key), f=Math.min(...c.rows.map(r=>r.ps??r.fs).filter(x=>x!=null));
+    const castEnd=c.rows.filter(r=>r.status==="cast").map(r=>r.fe).sort((p,q)=>q-p)[0];
+    g+=`<text x="8" y="${y0+15}" font-size="13" font-weight="700" fill="var(--text)">${esc(c.t.name)}</text><text x="8" y="${y0+30}" font-size="10.5" fill="var(--muted)">${c.cast}/${c.rows.length} cast</text>`;
+    g+=`<rect x="${X(f)}" y="${y0+2}" width="${Math.max(2,X(c.last.pe||c.last.fe)-X(f))}" height="12" rx="3" fill="var(--sunk)" stroke="var(--line-strong)"><title>Plan: ${fmtN(f)} to ${fmt(c.last.planEnd)}</title></rect>`;
+    if(castEnd)g+=`<rect x="${X(f)}" y="${y0+2}" width="${Math.max(3,X(castEnd)-X(f))}" height="12" rx="3" fill="${col}"/>`;
+    g+=`<rect x="${X(Math.max(T,f))}" y="${y0+17}" width="${Math.max(2,X(c.last.fe)-X(Math.max(T,f)))}" height="5" rx="2" fill="${c.last.fe>(c.last.pe||0)?"var(--late)":"var(--ok)"}" opacity=".75"><title>Forecast finish ${fmtN(c.last.fe)}</title></rect>`;
+    const marks=[[/^10th/,"10th"],[/Aluform/i,"Aluform"],[/Terrace/,"Terrace"],[/^OHT/,"OHT"]];const seen=new Set();
+    for(const r of c.rows){for(const [re,lb] of marks){if(seen.has(lb))continue;if(re.test(r.name)||(lb==="Aluform"&&re.test(r.remark||""))){seen.add(lb);if(r.pe==null)continue;const x=X(r.pe);
+      g+=`<line x1="${x}" x2="${x}" y1="${y0}" y2="${y0+16}" stroke="var(--text)" stroke-width="1.2"/><text x="${x}" y="${y0+34}" font-size="9.5" text-anchor="middle" fill="var(--muted)">${lb} ${MON[+r.planEnd.slice(5,7)-1]} ${r.planEnd.slice(2,4)}</text>`;}}}
+  });
+  const tx=X(T);g+=`<line x1="${tx}" x2="${tx}" y1="${top-8}" y2="${H-22}" stroke="var(--late)" stroke-width="1.8"/><text x="${tx+4}" y="${H-10}" font-size="11" font-weight="700" fill="var(--late)">Today</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="gantt" role="img" aria-label="Timeline of all buildings">${g}</svg>`;
+}
+function vStacks(cs){
+  return `<section class="panel"><div class="panel-head"><div><h3>Buildings</h3><p>Each building floor by floor. The red dashed line is where the plan says it should be today. ${canW()?"Tap a floor to update it.":"Tap a floor for its dates."}</p></div></div>
+    <div class="stk-legend"><span><i style="background:var(--t1)"></i>Cast</span><span><i style="background:var(--prog-fill)"></i>Work going on</span><span><i style="background:var(--surface);outline:1.6px dashed var(--late)"></i>Should have started</span><span><i style="background:var(--surface);outline:1px solid var(--line-strong)"></i>Planned</span></div>
+    <div class="stk-row">${cs.map(c=>`<div class="stk-b">${stackSvg(c)}<div class="stk-cap"><b>${esc(c.t.name)}</b><span>${c.cast} of ${c.rows.length} cast · ${c.cur?"now "+esc(c.cur.name)+" ("+esc(c.cur.status==="pending"?"not started":stageName(c.cur.p))+")":"structure complete"}</span><span>Finish ${fmtN(c.last.fe)} · plan ${fmt(c.last.planEnd)} ${delayChip(c.delay)}</span></div></div>`).join("")}</div>
+    <p class="hint" id="stkInfo" aria-live="polite" style="margin:0"></p></section>
+  <section class="panel"><div class="panel-head"><div><h3>Timeline</h3><p>Grey is the plan, the solid colour is what is cast, the thin line is the forecast from today (green on time, red late).</p></div></div>
+    <div class="tablewrap">${ganttSvg(cs)}</div></section>`;
+}
 function vOverview(cs){
   const today=todayIso(), dt=getDpr(today);
   const lastDpr=Object.keys(S.dpr).sort().pop();
@@ -603,30 +712,30 @@ function vToday(cs){
   const pc=PO.data&&PO.data.can||{};
   const blds=cs.filter(c=>c.cur).map(c=>{const cur=c.cur,i=stageIdx(cur.p);
     const chips=STAGES.map((st,j)=>{const cls=j<i?"past":j===i?"now":"";
-      return `<button type="button" class="chip2 ${cls}" ${w&&j>i?`data-qstage="${cur.id}:${st.k}"`:"disabled"}>${j<i?tick:""}${esc(({reinforcement:"Steel fixing",mep:"MEP sleeves",cast:"Cast"})[st.k]||st.n)}</button>`}).join("");
-    return `<div class="bld" style="--wc:${tcol(c.t.key)}"><div class="bh"><b>${esc(c.t.name)} · ${esc(cur.name)}</b><span>Now: ${esc(stageName(cur.p))}</span></div><div class="chips">${chips}</div></div>`}).join("");
+      return `<button type="button" class="chip2 ${cls}" ${w&&j>i?`data-qstage="${cur.id}:${st.k}"`:"disabled"}>${j<i?tick:""}${esc(L(({reinforcement:"Steel fixing",mep:"MEP sleeves",cast:"Cast",prepour:"Pre-pour checks"})[st.k]||st.n))}</button>`}).join("");
+    return `<div class="bld" style="--wc:${tcol(c.t.key)}"><div class="bh"><b>${esc(c.t.name)} · ${esc(cur.name)}</b><span>${L("Now")}: ${esc(L(({reinforcement:"Steel fixing",mep:"MEP sleeves",prepour:"Pre-pour checks"})[(STAGES[stageIdx(cur.p)]||{}).k]||stageName(cur.p)))}</span></div><div class="chips">${chips}</div></div>`}).join("");
   const done=todayItems();
   const exp=poExpected(),mine=poMine();
   const tile=(attr,ic,title,sub,cls="")=>`<button type="button" class="four-b ${cls}" ${attr}><span class="ic">${icon(ic)}</span><b>${title}</b><small>${sub}</small></button>`;
   const four=w?`<section class="four">
-      ${pc.request?tile('data-preq="1"',"box","Request material","Steel, RMC, cement, anything"):""}
-      ${tile('data-prec="1"',"materials","Material came in",exp.length?`${exp.length} deliver${exp.length===1?"y":"ies"} expected`:"Photo of the challan")}
-      ${tile('data-qdpr="1"',"dpr",d?"Daily report ✓":"Daily report",d?`Sent · ${d.total||0} workers`:"Workers and work done today",d?"ok":"")}
-      ${tile('data-newh="1"',"issues","Report a problem","With a photo","warn")}
+      ${pc.request?tile('data-preq="1"',"box",L("Request material"),L("Steel, RMC, cement, anything")):""}
+      ${tile('data-prec="1"',"materials",L("Material came in"),exp.length?`${exp.length} deliver${exp.length===1?"y":"ies"} expected`:L("Photo of the challan"))}
+      ${tile('data-qdpr="1"',"dpr",d?L("Daily report ✓"):L("Daily report"),d?`Sent · ${d.total||0} workers`:L("Same as yesterday, change what is different"),d?"ok":"")}
+      ${tile('data-newh="1"',"issues",L("Report a problem"),L("With a photo"),"warn")}
     </section>`:"";
-  const expPanel=exp.length?`<section class="panel"><div class="panel-head"><h3>Deliveries expected</h3></div><ul class="dlist">${exp.map(o=>`<li><button type="button" data-prcv="${esc(o.id)}"><span><b>${esc(o.material)} ${esc(o.spec)}</b><small>${esc(o.no)} · ${fmtQty(o.order.qty)} ${esc(o.unit)} from ${esc(o.order.vendor||"vendor")} · ordered ${fmtS((o.order.at||"").slice(0,10))}</small></span><em>It came</em></button></li>`).join("")}</ul></section>`:"";
+  const expPanel=exp.length?`<section class="panel"><div class="panel-head"><h3>${L("Deliveries expected")}</h3></div><ul class="dlist">${exp.map(o=>`<li><button type="button" data-prcv="${esc(o.id)}"><span><b>${esc(o.material)} ${esc(o.spec)}</b><small>${esc(o.no)} · ${fmtQty(o.order.qty)} ${esc(o.unit)} from ${esc(o.order.vendor||"vendor")} · ordered ${fmtS((o.order.at||"").slice(0,10))}</small></span><em>${L("It came")}</em></button></li>`).join("")}</ul></section>`:"";
   const ST={pending_approval:["wait","Waiting for Management"],requested:["go","Approved, Purchase to order"],ordered:["go","Ordered"],rejected:["no","Rejected"],cancelled:["no","Cancelled"]};
-  const minePanel=mine.length?`<section class="panel"><div class="panel-head"><h3>Your requests</h3></div><ul class="dlist mine">${mine.map(o=>{const st=ST[o.status]||["go",o.status];return `<li><div><span><b>${esc(o.material)} ${esc(o.spec)}</b><small>${esc(o.no)} · ${fmtQty(o.qty)} ${esc(o.unit)} for ${esc(o.building)} ${esc(o.floor)}</small>${o.status==="rejected"&&o.approval&&o.approval.note?`<small class="why">Reason: ${esc(o.approval.note)}</small>`:""}</span><i class="tag ${st[0]}">${st[1]}</i></div></li>`}).join("")}</ul></section>`:"";
-  return `<section class="st-hello"><h1 id="stHello">Hello</h1><p>${wd(T)} ${fmt(T)} · ${d?"Daily report done. Keep updating as work moves.":"Tap what you need. The daily report is due by 6 pm."}</p></section>
+  const minePanel=mine.length?`<section class="panel"><div class="panel-head"><h3>${L("Your requests")}</h3></div><ul class="dlist mine">${mine.map(o=>{const st=ST[o.status]||["go",o.status];return `<li><div><span><b>${esc(o.material)} ${esc(o.spec)}</b><small>${esc(o.no)} · ${fmtQty(o.qty)} ${esc(o.unit)} for ${esc(o.building)} ${esc(o.floor)}</small>${o.status==="rejected"&&o.approval&&o.approval.note?`<small class="why">Reason: ${esc(o.approval.note)}</small>`:""}</span><i class="tag ${st[0]}">${st[1]}</i></div></li>`}).join("")}</ul></section>`:"";
+  return `<section class="st-hello"><h1 id="stHello">Hello</h1><p>${wd(T)} ${fmt(T)} · ${d?L("Daily report done. Keep updating as work moves."):L("Tap what you need. The daily report is due by 6 pm.")}</p>${langSwitch()}</section>
   ${four}
-  ${(()=>{const cd=cubesDue();return cd.length?`<section class="panel"><div class="panel-head"><h3>Cube tests due</h3></div><ul class="dlist">${cd.map(({p,k,c})=>`<li><button type="button" data-cube="${esc(p.id)}:${k}"><span><b>${k==="d7"?"7-day":"28-day"} test · ${esc(p.grade)}</b><small>${esc(slabLabel(p.tower,p.slab))} · poured ${fmtS(p.date)} · ${c.late?"was due "+fmtS(c.due):"due today"}</small></span><em>Enter result</em></button></li>`).join("")}</ul></section>`:"";})()}
+  ${(()=>{const cd=cubesDue();return cd.length?`<section class="panel"><div class="panel-head"><h3>${L("Cube tests due")}</h3></div><ul class="dlist">${cd.map(({p,k,c})=>`<li><button type="button" data-cube="${esc(p.id)}:${k}"><span><b>${k==="d7"?"7-day":"28-day"} test · ${esc(p.grade)}</b><small>${esc(slabLabel(p.tower,p.slab))} · poured ${fmtS(p.date)} · ${c.late?"was due "+fmtS(c.due):"due today"}</small></span><em>${L("Enter result")}</em></button></li>`).join("")}</ul></section>`:"";})()}
   ${expPanel}
-  <section class="panel"><div class="panel-head"><h3>Slab work</h3></div><p class="muted" style="margin:0 0 10px">Tap the stage each slab has reached today.</p>${blds||`<p class="muted" style="margin:0">All slabs are cast.</p>`}</section>
+  <section class="panel"><div class="panel-head"><h3>${L("Slab work")}</h3></div><p class="muted" style="margin:0 0 10px">${L("Tap the stage each slab has reached today.")}</p>${blds||`<p class="muted" style="margin:0">${L("All slabs are cast.")}</p>`}</section>
   ${minePanel}
-  <section class="panel"><div class="panel-head"><h3>Done today</h3></div>
-    ${done.length?`<ul class="tlist">${done.map(x=>`<li>${tick}<span>${x}</span></li>`).join("")}</ul>`:`<p class="muted" style="margin:0">Nothing entered yet today.</p>`}</section>
-  ${w?`<p class="st-foot"><a href="#" data-newmat="used">Log material used</a></p>`:""}
-  ${S.canEdit?`<p class="st-foot">This is the page Site Engineers and the Site Team see when they open Construction.</p>`:`<p class="st-foot"><a href="#" data-showall="1">Open the full dashboard</a></p>`}`;
+  <section class="panel"><div class="panel-head"><h3>${L("Done today")}</h3></div>
+    ${done.length?`<ul class="tlist">${done.map(x=>`<li>${tick}<span>${x}</span></li>`).join("")}</ul>`:`<p class="muted" style="margin:0">${L("Nothing entered yet today.")}</p>`}</section>
+  ${w?`<p class="st-foot"><a href="#" data-newmat="used">${L("Log material used")}</a></p>`:""}
+  ${S.canEdit&&!siteRole()?`<p class="st-foot">This is the page everyone on site sees when they open Construction.</p>`:`<p class="st-foot"><a href="#" data-showall="1">${L("Open the full dashboard")}</a></p>`}`;
 }
 async function renderTodayName(){
   const el=$("#stHello");if(!el||!S.user||!S.me)return;
@@ -777,34 +886,58 @@ function openReceive(id){
 }
 
 /* ---- quick DPR (Today page) ---- */
+// The daily report in a minute (Rafi Sir, 1 Dec 2026): it opens filled from yesterday's report (workers by trade, the
+// work per building already ticked); they change what is different and send. Ticking "Casting" for a building asks
+// whether its current slab was cast today; Yes marks it cast and opens the pour (grade, m³ of RMC, cubes), which books
+// the RMC as used. Today's report, once sent, opens here again to be updated as work moves.
+const STEP_CHIPS={shuttering:["Column shuttering","Beam bottom & slab shuttering","Lift column shuttering","De-shuttering"],reinforcement:["Steel cutting & bending","Column steel binding","Beam steel binding","Slab steel binding"],mep:["MEP sleeves & conduits"],prepour:["Platform making for casting"],concreting:[]};
+const COMMON_CHIPS=["Dewatering","Curing","Material shifting","Housekeeping","Chipping","Tie-rod hole filling"];
+const SITE_CHIPS=["Steel cutting & bending","Material shifting","Housekeeping","Retaining wall work","Tower crane maintenance","Dewatering"];
+const splitWork=t=>String(t||"").replace(/^\s*work\s*[:\-*]*\s*/i,"").split(/\s*(?:\d+\s*\)|\n|;)\s*/).map(x=>x.replace(/^[\s*\-•]+|[\s*.,]+$/g,"").trim()).filter(x=>x&&x.length>2).map(x=>x.length>90?x.slice(0,90):x);
+function prevDpr(date){const ds=Object.keys(S.dpr).filter(d=>d<date&&getDpr(d)).sort();return ds.length?getDpr(ds[ds.length-1]):null;}
 function openQuickDpr(){
-  const date=todayIso(),d=getDpr(date);
-  // An existing report, or one with a trade-wise breakdown, opens in the full form so nothing is lost.
-  if(d)return openDpr(date);
-  const tags=TAGS();
-  sheet(`<div><div class="eyebrow">${wd(date)} ${fmt(date)}</div><h2>Today's report</h2></div>
-    <div class="field"><span class="lbl">Weather</span><div class="seg big" id="q-w">${WEATHER.map((x,i)=>`<button type="button" data-w="${esc(x)}" aria-pressed="${i===0}">${esc(x.replace(" — work stopped",""))}</button>`).join("")}</div></div>
-    <div class="field"><label for="q-n">How many workers are on site?</label><input id="q-n" class="bignum" type="number" min="0" inputmode="numeric" placeholder="0"></div>
-    <div class="field"><label for="q-work">What work was done today?</label><textarea id="q-work" rows="4" placeholder="One item per line, e.g.&#10;Raft shuttering&#10;Column steel binding"></textarea>${micRow("q-work")}</div>
-    <div class="field"><label for="q-tag">Where?</label><select id="q-tag">${tags.map(([k,n])=>`<option value="${k}" ${k==="site"?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
-    <div class="field"><label for="q-iss">Any problem today? (optional)</label><textarea id="q-iss" rows="2" placeholder="e.g. RMC came 3 hours late"></textarea></div>
+  const date=todayIso(),cur=getDpr(date),base=cur||prevDpr(date)||{};
+  const cs=S.towers.map(compute);
+  const areas=[...cs.map(c=>({k:c.t.key,n:c.t.name,c})),{k:"site",n:L("Site-wide"),c:null}];
+  const had={};for(const w of base.work||[]){const k=w.tag==="sale"?"a":w.tag;(had[k]=had[k]||[]).push(...splitWork(w.text));}
+  const trades=[...new Set([...(base.labour||[]).map(l=>l.trade).filter(t=>t&&t!=="All workers"),...DEFAULT_TRADES])];
+  const cnt=t=>((base.labour||[]).find(l=>l.trade===t)||{}).count||"";
+  const onlyTotal=(base.labour||[]).length===1&&base.labour[0].trade==="All workers";
+  const chipsFor=a=>{const st=a.c&&a.c.cur?(STAGES[Math.max(stageIdx(a.c.cur.p),0)]||{}).k:null;
+    const sugg=a.k==="site"?SITE_CHIPS:[...(STEP_CHIPS[st]||[]),...COMMON_CHIPS];
+    const prev=had[a.k]||[], list=[...new Set([...prev,...sugg])];
+    const canCast=a.c&&a.c.cur&&a.c.cur.status!=="cast";
+    return list.map(x=>`<button type="button" class="wchip" data-wk="${esc(a.k)}" data-v="${esc(x)}" aria-pressed="${prev.includes(x)}">${esc(L(x))}</button>`).join("")+(canCast?`<button type="button" class="wchip cast" data-wk="${esc(a.k)}" data-v="Casting" data-cast="${esc(a.c.cur.id)}" aria-pressed="false">${esc(L("Casting"))} · ${esc(a.c.cur.name.replace(/ \((A|B)-Wing\)/,""))}</button>`:"");};
+  const wth=(base.weather||"Clear").replace(" — work stopped","");
+  sheet(`<div><div class="eyebrow">${wd(date)} ${fmt(date)}</div><h2>${L("Today's report")}</h2><p class="hint" style="margin:4px 0 0">${cur?L("Today's report is already sent. Change anything and save again."):base.date?L("Filled from yesterday's report. Change only what is different, then send."):""}</p></div>
+    <div class="field"><span class="lbl">${L("Weather")}</span><div class="seg big" id="q-w">${WEATHER.map(x=>{const v=x.replace(" — work stopped","");return `<button type="button" data-w="${esc(x)}" aria-pressed="${v===wth}">${esc(L(v))}</button>`;}).join("")}</div></div>
+    <div class="field"><span class="lbl">${L("Workers on site")}</span>${onlyTotal?`<div class="trades"><label>${L("All workers")}<input type="number" min="0" inputmode="numeric" data-trade="All workers" value="${esc(base.labour[0].count||"")}"></label></div>`:`<div class="trades">${trades.map(t=>`<label>${esc(L(t))}<input type="number" min="0" inputmode="numeric" data-trade="${esc(t)}" value="${esc(cnt(t))}" placeholder="0"></label>`).join("")}<div class="tot"><span>${L("Total")}</span><span id="q-tot">0</span></div></div>`}</div>
+    <div class="field"><span class="lbl">${L("Work done today")}</span><p class="hint" style="margin:0 0 6px">${L("Tap the work that happened. Yesterday's work is already ticked.")}</p>
+      ${areas.map(a=>`<div class="warea" style="--wc:${a.c?tcol(a.k):"var(--muted)"}"><h4>${esc(a.n)}${a.c&&a.c.cur?` <span class="hint" style="font-weight:500">· ${esc(a.c.cur.name)}</span>`:""}</h4><div class="wchips">${chipsFor(a)}</div></div>`).join("")}</div>
+    <div class="field"><label for="q-work">${L("Other work (one per line)")}</label><textarea id="q-work" rows="2"></textarea>${micRow("q-work")}</div>
+    <div class="field"><label for="q-iss">${L("Any problem today? (optional)")}</label><textarea id="q-iss" rows="2">${esc(cur?cur.issues||"":"")}</textarea></div>
     <div class="err" id="q-err" role="alert"></div>
-    <div class="actions"><button type="button" class="btn ghost" id="q-full">Detailed form</button><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="q-save">Send report</button></div>`);
+    <div class="actions"><button type="button" class="btn ghost" id="q-full">${L("Detailed form")}</button><button type="button" class="btn" data-close>${L("Cancel")}</button><button class="btn primary" id="q-save">${cur?L("Save report"):L("Send report")}</button></div>`);
+  const tot=()=>{const n=$$("[data-trade]").reduce((x,i)=>x+(parseInt(i.value,10)||0),0);if($("#q-tot"))$("#q-tot").textContent=n;return n;};
+  $$("[data-trade]").forEach(i=>i.oninput=tot);tot();
   $$("#q-w [data-w]").forEach(b=>b.onclick=()=>$$("#q-w [data-w]").forEach(x=>x.setAttribute("aria-pressed",x===b)));
+  $$(".wchip").forEach(b=>b.onclick=()=>b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true"));
   wireMic("q-work");
   $("#q-full").onclick=()=>{closeOverlay();openDpr(date);};
   $("#sheetForm").onsubmit=async e=>{
     e.preventDefault();const err=$("#q-err");err.textContent="";
-    const n=parseInt($("#q-n").value,10)||0,tag=$("#q-tag").value;
-    const wk=$("#q-work").value.split("\n").map(x=>x.trim()).filter(Boolean).map(text=>({text,tag}));
-    if(!n&&!wk.length){err.textContent="Enter the number of workers or at least one line of work.";return;}
-    if(getDpr(date)){err.textContent="Someone has already sent today's report. Close this and tap Change today's report.";return;}
-    const now=new Date().toISOString();
-    const doc={date,contractor:S.towers[0].contractor,weather:($("#q-w [aria-pressed=true]")||{}).dataset?.w||"",labour:[{trade:"All workers",count:n}],total:n,work:wk,
-      issues:$("#q-iss").value.trim(),safety:"",tomorrow:"",submittedBy:S.me,submittedAt:now,updatedBy:S.me,updatedAt:now};
-    const btn=$("#q-save");btn.disabled=true;btn.textContent="Sending…";
-    try{await S.db.doc("dpr/"+date).set(doc);closeOverlay();toast("Today's report sent");}
-    catch(e2){if(denied(e2))return;btn.disabled=false;btn.textContent="Send report";err.textContent=saveErr(e2);}
+    const labour=$$("[data-trade]").map(i=>({trade:i.dataset.trade,count:parseInt(i.value,10)||0})).filter(l=>l.count>0), n=labour.reduce((x,l)=>x+l.count,0);
+    const wk=$$(".wchip[aria-pressed=true]").map(b=>({tag:b.dataset.wk,text:b.dataset.v}));
+    $("#q-work").value.split("\n").map(x=>x.trim()).filter(Boolean).forEach(text=>wk.push({tag:"site",text}));
+    if(!n&&!wk.length){err.textContent=L("Enter the number of workers or tick at least one piece of work.");return;}
+    const casts=$$(".wchip[data-cast][aria-pressed=true]").map(b=>b.dataset.cast);
+    const now=new Date().toISOString(), latest=getDpr(date);
+    const doc={...(latest||{}),date,contractor:S.towers[0].contractor,weather:($("#q-w [aria-pressed=true]")||{}).dataset?.w||"",labour,total:n,work:wk,
+      issues:$("#q-iss").value.trim(),safety:(latest||{}).safety||"",tomorrow:(latest||{}).tomorrow||"",submittedBy:(latest||{}).submittedBy||S.me,submittedAt:(latest||{}).submittedAt||now,updatedBy:S.me,updatedAt:now};
+    const btn=$("#q-save");btn.disabled=true;btn.textContent=L("Sending…");
+    try{await S.db.doc("dpr/"+date).set(doc);closeOverlay();toast(L("Today's report sent"));
+      if(casts.length){const id=casts[0];const p=S.progress[id]||{};if(p.status!=="cast")setTimeout(()=>openQuickStage(id,"cast"),250);if(casts.length>1)toast(`Also mark ${casts.slice(1).map(x=>(findSlab(x)||{}).t?.name).join(", ")} cast on Slab work.`);}}
+    catch(e2){if(denied(e2))return;btn.disabled=false;btn.textContent=cur?L("Save report"):L("Send report");err.textContent=saveErr(e2);}
   };
 }
 
@@ -813,12 +946,12 @@ function openQuickStage(id,stage){
   const f=findSlab(id);if(!f)return;const {t,s}=f;
   const p=S.progress[id]||{},si=STAGES.findIndex(x=>x.k===stage),cast=stage==="cast",started=!!p.actualStart||stageIdx(p)>=0;
   const T=todayIso();
-  sheet(`<div><div class="eyebrow">${esc(t.name)} · ${esc(s.name)}</div><h2>${cast?"Slab cast":esc(STAGES[si].n)}</h2></div>
-    ${started?"":`<div class="field"><label for="qs-start">When did work on this slab start?</label><input type="date" id="qs-start" max="${T}" value="${esc(s.planStart&&s.planStart<T?s.planStart:T)}"><span class="hint">Planned start ${fmt(s.planStart)}</span></div>`}
-    <div class="field"><label for="qs-date">${cast?"Date the slab was cast":"Date this stage was reached"}</label><input type="date" id="qs-date" max="${T}" value="${T}"></div>
+  sheet(`<div><div class="eyebrow">${esc(t.name)} · ${esc(s.name)}</div><h2>${cast?L("Slab cast"):esc(L(STAGES[si].n))}</h2></div>
+    ${started?"":`<div class="field"><label for="qs-start">${L("When did work on this slab start?")}</label><input type="date" id="qs-start" max="${T}" value="${esc(s.planStart&&s.planStart<T?s.planStart:T)}"><span class="hint">Planned start ${fmt(s.planStart)}</span></div>`}
+    <div class="field"><label for="qs-date">${cast?L("Date the slab was cast"):L("Date this stage was reached")}</label><input type="date" id="qs-date" max="${T}" value="${T}"></div>
     ${cast?`<p class="hint" style="margin:0">Next you can record the pour: grade, quantity and cube samples.</p>${payStage(t,s)?`<p class="hint" style="margin:0;color:var(--ok);font-weight:600">This slab is a payment stage (${esc(payStage(t,s))}). Head CRM will be told to get the architect's certificate and raise the demands.</p>`:""}`:""}
     <div class="err" id="qs-err" role="alert"></div>
-    <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="qs-save">Save</button></div>`);
+    <div class="actions"><button type="button" class="btn" data-close>${L("Cancel")}</button><button class="btn primary" id="qs-save">${L("Save")}</button></div>`);
   $("#sheetForm").onsubmit=async e=>{
     e.preventDefault();const err=$("#qs-err");err.textContent="";
     const dt=$("#qs-date").value,st=started?p.actualStart:($("#qs-start").value||dt);
@@ -837,11 +970,11 @@ function openQuickStage(id,stage){
 
 /* ---- speak instead of typing (the phone's own speech recognition; Hindi is turned into English when switched on) ---- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-function micRow(id){return SR?`<div class="microw"><button type="button" class="micbtn" data-mic="${id}" data-lang="en-IN">🎤 Speak in English</button><button type="button" class="micbtn" data-mic="${id}" data-lang="hi-IN">🎤 हिंदी में बोलें</button><span class="hint" id="${id}-mic"></span></div>`:"";}
+function micRow(id){return SR?`<div class="microw"><button type="button" class="micbtn" data-mic="${id}" data-lang="en-IN">🎤 Speak in English</button><button type="button" class="micbtn" data-mic="${id}" data-lang="hi-IN">🎤 हिंदी में बोलें</button><button type="button" class="micbtn" data-mic="${id}" data-lang="mr-IN">🎤 मराठीत बोला</button><span class="hint" id="${id}-mic"></span></div>`:"";}
 function wireMic(id){
   if(!SR)return;
   $$(`[data-mic="${id}"]`).forEach(b=>b.onclick=()=>{
-    const ta=$("#"+id),msg=$("#"+id+"-mic"),hindi=b.dataset.lang==="hi-IN";
+    const ta=$("#"+id),msg=$("#"+id+"-mic"),hindi=b.dataset.lang==="hi-IN"||b.dataset.lang==="mr-IN";
     const rec=new SR();rec.lang=b.dataset.lang;rec.interimResults=false;rec.continuous=false;
     msg.textContent="Listening… speak now";b.disabled=true;
     rec.onresult=async e=>{const said=[...e.results].map(r=>r[0].transcript).join(" ").trim();if(!said)return;
@@ -1219,6 +1352,8 @@ async function flushWorks(k){
 
 /* ================= events ================= */
 document.addEventListener("click",e=>{
+  const lg=e.target.closest("[data-lang-set]");if(lg){LANG=lg.dataset.langSet;try{localStorage.setItem("dsSiteLang",LANG);}catch(x){}render();return;}
+  const fl=e.target.closest("[data-stk]");if(fl){const id=fl.dataset.stk;if(canW())openSlab(id);else{const f=findSlab(id);const el=$("#stkInfo");if(f&&el)el.textContent=fl.getAttribute("aria-label");}return;}
   const t=e.target.closest("[data-edit],[data-tab],[data-wtab],[data-filter],[data-newh],[data-resolve],[data-dpr],[data-day],[data-deldpr],[data-delh],[data-newmat],[data-voidmat],[data-cell],[data-matf],[data-matk],[data-rp],[data-rpcopy],[data-rpcsv],[data-qdpr],[data-qstage],[data-showall],[data-preq],[data-prec],[data-prcv],[data-newpour],[data-cube]");if(!t)return;
   const ds=t.dataset;
   if(ds.newpour)openPour();
@@ -1254,7 +1389,7 @@ document.addEventListener("keydown",e=>{
   if(e.key==="Enter"&&e.target.matches("tr[data-edit]"))openSlab(e.target.dataset.edit);
 });
 async function loadDpr(date){if(getDpr(date)||!S.db)return;try{const s=await S.db.doc("dpr/"+date).get();if(s.exists){S.dprExtra[date]=s.data();render();renderDprBy();}}catch(e){}}
-function route(){const h=location.hash.replace("#","");S.view=navViews().some(v=>v[0]===h)?h:homeView();render();if(S.view==="dpr")renderDprBy();}
+function route(){if(location.hash==="#simple"){SHOW_ALL=false;try{localStorage.removeItem("dsSiteFull");}catch(x){}history.replaceState(null,"","#today");}const h=location.hash.replace("#","");S.view=navViews().some(v=>v[0]===h)?h:homeView();render();if(S.view==="dpr")renderDprBy();}
 window.addEventListener("hashchange",()=>{route();window.scrollTo(0,0);});
 function setRole(){
   const r=$("#role");
@@ -1268,7 +1403,7 @@ function setRole(){
   if(!db){$("#app").innerHTML=`<div class="notice">Loading…</div>`;$("#role").innerHTML="<i></i><span>Offline</span>";return;}
   S.db=db;
   const user=await window.claude.use("user");S.user=user;
-  if(user){S.me=await user.id();S.canWrite=await user.can("data.write");S.canEdit=await user.canEdit();}
+  if(user){S.me=await user.id();S.canWrite=await user.can("data.write");S.canEdit=await user.canEdit();S.role=user.role?await user.role():null;}
   try{S.dl=await window.claude.use("downloads");}catch(e){S.dl=null;}
   setRole();
   const h=location.hash.replace("#","");S.view=navViews().some(v=>v[0]===h)?h:homeView();

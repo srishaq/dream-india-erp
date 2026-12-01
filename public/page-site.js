@@ -70,6 +70,7 @@
     id: async () => me.username,
     isOwner: async () => me.role === 'admin',
     canEdit: async () => me.site === 'admin',
+    role: async () => me.role,
     can: async (n) => (n === 'data.write' ? !!me.site : false),
     profiles: async (ids) => Object.fromEntries([].concat(ids).map((id) => {
       const name = ((Store.data || {}).people || {})[id] || (id === me.username ? me.name : '');
