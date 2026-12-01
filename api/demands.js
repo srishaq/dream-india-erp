@@ -211,7 +211,7 @@ module.exports = route({
         // approved after its due date would leave the buyer no time to pay: the demand is dated today instead
         const iso = (d) => String(d instanceof Date ? d.toISOString() : d).slice(0, 10);
         if (iso(run.due_date) <= today()) {
-          run.demand_date = today(); run.due_date = addDays(today(), await daysToPay(t));
+          run.demand_date = today(); run.due_date = addDays(today(), require('../lib/demands').daysFor(run.stage_name, await daysToPay(t)));
           await t.q('update demand_runs set demand_date = $2, due_date = $3 where id = $1', [run.id, run.demand_date, run.due_date]);
         }
         for (const r of rows) if (await raise(t, { bookingId: r.id, stageName: run.stage_name, demandDate: run.demand_date, dueDate: run.due_date, runId: run.id })) { count++; charged.push(r.id); }

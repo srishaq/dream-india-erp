@@ -66,6 +66,17 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       assert.equal((await db.one("select count(*)::int c from audit_log where action = 'cancel-notice'")).c, 2);
     });
 
+    await step('booking and registration instalments get 15 days, other stages 7; the notice lists them in the plan order', async () => {
+      const D = require('../lib/demands');
+      assert.equal(D.daysFor('On Booking (5%)', 7), 15); assert.equal(D.daysFor('On Registration', 7), 15); assert.equal(D.daysFor('On Completion of Plinth', 7), 7);
+      await db.q("insert into plan_stages (plan_id, name, pct, seq) values ($1, 'On Booking', 5, 1), ($1, 'On Registration', 5, 2), ($1, 'On plinth', 10, 3)", [plan]);
+      await db.q("insert into demands (booking_id, stage_name, pct, amount, gst, demand_date, due_date, status) values ($1, 'On Registration', 5, 500000, 25000, '2025-08-08', '2025-08-15', 'raised'), ($1, 'On Booking', 5, 500000, 25000, '2025-08-08', '2025-08-15', 'raised')", [bk['T-102']]);
+      const M = require('../lib/migrations'); await db.script(M.find((x) => x.id === '126_booking_registration_15_days').sql);
+      const due = await db.q("select stage_name, due_date::text d from demands where booking_id = $1 order by stage_name", [bk['T-102']]);
+      assert.deepEqual(due.map((x) => [x.stage_name, x.d]).sort(), [['On Booking', '2025-08-23'], ['On Registration', '2025-08-23'], ['On plinth', '2026-05-15']]);
+      const f = await N.figures(bk['T-102']); assert.deepEqual(f.demands.map((x) => x.stage), ['On Booking', 'On Registration', 'On plinth']);
+    });
+
     await step('a sales login cannot send notices', async () => {
       await admin('/api/users', { action: 'create', name: 'Sales Test', username: 'salestest', password: 'sales-password-1', role: 'sales', projects: [P.id] });
       const s = client(); await s('/api/session', { action: 'login', username: 'salestest', password: 'sales-password-1' });
