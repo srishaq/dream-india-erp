@@ -31,6 +31,14 @@ module.exports = route({
       const out = await C.create({ user: u, kind: 'receipt', entityId: r.id, projectId: r.project_id, bookingId: r.booking_id, title: `the receipt of ${r.unit_no} dated ${String(r.received_on instanceof Date ? r.received_on.toISOString() : r.received_on).slice(0, 10)}`, summary: ch.summary, before: ch.before, after: ch.after, reason: str(b.reason, 300) });
       return res.json({ ok: true, pending: true, id: out.id, notified: out.notified });
     }
+    // send the approval email (and WhatsApp) again: by the person who asked, or an approver
+    if (b.action === 'remind') {
+      const cr = await db.one('select c.*, ru.name as requested_by_name from change_requests c left join users ru on ru.id = c.requested_by where c.id = $1', [intOr(b.id)]);
+      if (!cr) throw fail(404, 'Request not found.');
+      if (cr.status !== 'pending') throw fail(409, `Already ${cr.status}.`);
+      if (!C.isApprover(u) && cr.requested_by !== u.id) throw fail(403, 'Your role does not allow this.');
+      return res.json({ ok: true, notified: await C.notify(cr) });
+    }
     throw fail(400, 'Unknown action.');
   },
 });
