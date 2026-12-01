@@ -133,6 +133,17 @@ const PAGES = [
       const r = await people[1].c('/api/tasks', { action: 'done', id: k.id }, { 'X-Project': String(asp.id) });
       assert.equal(r.status, 404);
     });
+    await step('Admin adds a new project from the picker with its kind (SRA, redevelopment or open land; no plotted)', async () => {
+      const r = await admin('/api/masters', { action: 'project.save', code: 'TESTREDEV', name: 'Test Redevelopment', companyId: sig.company_id, kind: 'redevelopment', stage: 'pre', active: true });
+      assert.equal(r.status, 200, r.error); assert.ok(r.id);
+      const row = await db.one('select kind, stage from projects where id = $1', [r.id]);
+      assert.deepEqual([row.kind, row.stage], ['redevelopment', 'pre']);
+      const p = await admin('/api/masters', { action: 'project.save', code: 'TESTPLOT', name: 'Test Plots', companyId: sig.company_id, kind: 'plotted', stage: 'pre', active: true });
+      assert.equal((await db.one('select kind from projects where id = $1', [p.id])).kind, 'new', 'no plotted kind');
+      const dup = await admin('/api/masters', { action: 'project.save', code: 'TESTREDEV', name: 'Again', companyId: sig.company_id, kind: 'sra' });
+      assert.equal(dup.status, 409);
+      await db.q("update projects set active = false where code in ('TESTREDEV', 'TESTPLOT')");
+    });
     console.log(`\nProject isolation: ${n} checks passed`);
   } catch (e) { console.error('\nFAILED:', e); process.exitCode = 1; }
   server.close(); db.reset(); process.exit(process.exitCode || 0);

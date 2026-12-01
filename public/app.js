@@ -502,7 +502,7 @@
         ${navHtml(nav, cur)}
       </nav>
       <div class="main">
-        <div class="top no-print"><div class="who">${projectList.length > 1 ? `<select id="proj" class="proj">${projectList.map((p) => `<option value="${p.id}" ${p.id === proj ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : `<b>${esc(projectList[0]?.name || '')}</b>`}${bookOf() === 'aspire' ? ' <span class="small muted" title="Accounts pages show Dream India Builders\' own books while Dream Aspire is chosen">Books: Dream India Builders</span>' : ''}</div>
+        <div class="top no-print"><div class="who">${projectList.length > 1 ? `<select id="proj" class="proj">${projectList.map((p) => `<option value="${p.id}" ${p.id === proj ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}${can('masters.edit') ? '<option value="new">+ Add a new project…</option>' : ''}</select>` : `<b>${esc(projectList[0]?.name || '')}</b>${can('masters.edit') ? ' <button type="button" class="ghost small" id="projAdd">+ Add a project</button>' : ''}`}${bookOf() === 'aspire' ? ' <span class="small muted" title="Accounts pages show Dream India Builders\' own books while Dream Aspire is chosen">Books: Dream India Builders</span>' : ''}</div>
           <div class="who"><span><b>${esc(me.name)}</b> · ${esc(me.roleLabel)}</span>
             <a class="btn small dcomm" href="/chat" target="dreamcomm" id="dcomm" title="DreamComm: the company chat">💬 DreamComm<span class="chatn" id="dcommN" hidden></span></a>
             ${installButton()}<button class="ghost small" id="cpw">Change password</button><button class="ghost small" id="out">Sign out</button></div></div>
@@ -539,7 +539,8 @@
     $('#out').onclick = signOut;
     wireInstall();
     $('#cpw').onclick = () => changePassword(false);
-    if ($('#proj')) $('#proj').onchange = (e) => { proj = +e.target.value; store.set('erp_project', proj); shell(); };
+    if ($('#proj')) $('#proj').onchange = (e) => { if (e.target.value === 'new') { e.target.value = String(proj); newProject(); return; } proj = +e.target.value; store.set('erp_project', proj); shell(); };
+    if ($('#projAdd')) $('#projAdd').onclick = newProject;
     if (page === 'reg-cancellations' && arg !== 'full' && anyOf('accounts.view', 'audit.tabs')) { try { await cancelledView(); } catch (e) { pageErr(e); } return; }
     if (/^reg-/.test(page || '') && (can('accounts.view') || (can('audit.tabs') && ['reg-recon', 'reg-cancellations'].includes(page)))) { try { await accRegister(page.slice(4)); } catch (e) { pageErr(e); } return; }
     const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
@@ -897,6 +898,31 @@
       <div class="row"><div><label>PAN</label><input name="pan" value="${esc(c?.pan)}"></div><div><label>GSTIN</label><input name="gstin" value="${esc(c?.gstin)}"></div></div>
       <label class="check"><input type="checkbox" name="active" ${!c || c.active ? 'checked' : ''}> Active</label>`,
     async (d) => after(await api('/api/masters', { action: 'company.save', id: c?.id, ...d, active: d.active === 'on' })));
+  }
+  // a new project from the project picker (Rafi Sir, 1 Dec 2026): first what kind it is, then its name and company.
+  // Dream India Realty does SRA, society redevelopment and new buildings on open land; no plotted development.
+  async function newProject() {
+    const d = await api('/api/masters');
+    const KINDS_ = [['sra', 'SRA (slum rehabilitation)', 'Slum dwellers rehoused on site; sale building from the free-sale FSI'],
+      ['redevelopment', 'Society redevelopment', 'An existing society or building (33(7)(B), 33(9)…); members rehoused, the rest for sale'],
+      ['new', 'New development on open land', 'Land bought or in joint venture; the whole building for sale']];
+    const auto = (n) => String(n || '').toUpperCase().replace(/^DREAM\s+/, '').replace(/[^A-Z0-9]+/g, '').slice(0, 12);
+    const dl = dialog(`<h2>Add a new project</h2>
+      <p class="muted">Which kind of project is it?</p>
+      <div class="kindpick">${KINDS_.map(([k, t, sub], i) => `<label class="kcard"><input type="radio" name="kind" value="${k}" ${i ? '' : 'checked'} required><b>${t}</b><span class="small muted">${sub}</span></label>`).join('')}</div>
+      <div class="row"><div><label>Project name</label><input name="name" required placeholder="Dream One"></div><div><label>Short code</label><input name="code" required placeholder="DREAMONE" maxlength="20"></div></div>
+      <label>Company that owns it</label><select name="companyId" required>${d.companies.filter((c) => c.active).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+      <label>Location</label><input name="location" placeholder="Area, city">
+      <p class="small muted">It starts as a project before launch: land, feasibility, approvals and its papers. Sales and accounts open when you launch it.</p>`,
+    async (v) => {
+      const r = await api('/api/masters', { action: 'project.save', ...v, code: v.code || auto(v.name), stage: 'pre', active: true });
+      toast(`${v.name} added`);
+      if (r.id) { proj = r.id; store.set('erp_project', proj); }
+      setTimeout(() => location.reload(), 300);
+    });
+    const nm = $('[name=name]', dl), cd = $('[name=code]', dl); let touched = false;
+    cd.oninput = () => { touched = true; cd.value = cd.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''); };
+    nm.oninput = () => { if (!touched) cd.value = auto(nm.value); };
   }
   function projectForm(p, d, after) {
     dialog(`<h2>${p ? 'Edit project' : 'Add project'}</h2>

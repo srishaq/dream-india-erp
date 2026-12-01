@@ -692,3 +692,9 @@ dialog.wide { width: min(760px, 94vw); }
 /* tick column on Cheques not in the bank yet */
 td.tick, th.tick { width: 34px; padding-right: 0; }
 td.tick input[type="checkbox"] { width: auto; margin: 0; }
+
+/* new project: the kind of project, as cards */
+.kindpick{display:grid;gap:8px;margin:6px 0 12px}
+.kindpick .kcard{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:start;border:1px solid #d9d6ea;border-radius:10px;padding:10px 12px;cursor:pointer;font-weight:normal}
+.kindpick .kcard input{grid-row:span 2;margin-top:3px;width:auto}
+.kindpick .kcard:has(input:checked){border-color:#140C59;background:rgba(20,12,89,.05)}

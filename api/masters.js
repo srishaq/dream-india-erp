@@ -58,7 +58,10 @@ module.exports = route({
       return res.json({ ok: true, ...(await overview(u)) });
     }
     if (b.action === 'project.save') {
-      const v = { code: str(b.code, 20).toUpperCase(), name: str(b.name, 120), company_id: intOr(b.companyId), location: str(b.location, 160) || null, rera_no: str(b.reraNo, 40) || null, active: b.active !== false, stage: b.stage === 'pre' ? 'pre' : b.stage === 'sales' ? 'sales' : null };
+      let newId = null;
+      const v = { code: str(b.code, 20).toUpperCase(), name: str(b.name, 120), company_id: intOr(b.companyId), location: str(b.location, 160) || null, rera_no: str(b.reraNo, 40) || null, active: b.active !== false, stage: b.stage === 'pre' ? 'pre' : b.stage === 'sales' ? 'sales' : null,
+        // what kind of project (Rafi Sir, 1 Dec 2026: SRA, society redevelopment or new development on open land; Dream India does no plotted development)
+        kind: ['sra', 'redevelopment', 'new'].includes(b.kind) ? b.kind : null };
       if (!CODE.test(v.code)) throw fail(400, 'Code: 2 to 20 capital letters or numbers, e.g. SIGNATURE.');
       if (!v.name) throw fail(400, 'Enter the project name.');
       if (!v.company_id) throw fail(400, 'Choose the company that owns the project.');
@@ -66,14 +69,16 @@ module.exports = route({
         if (id) {
           const before = await t.one('select code, name, company_id, location, rera_no, active from projects where id = $1', [id]);
           if (!before) throw fail(404, 'Project not found.');
-          await t.q('update projects set code = $2, name = $3, company_id = $4, location = $5, rera_no = $6, active = $7, stage = coalesce($8, stage) where id = $1', [id, v.code, v.name, v.company_id, v.location, v.rera_no, v.active, v.stage]);
+          await t.q('update projects set code = $2, name = $3, company_id = $4, location = $5, rera_no = $6, active = $7, stage = coalesce($8, stage), kind = coalesce($9, kind) where id = $1', [id, v.code, v.name, v.company_id, v.location, v.rera_no, v.active, v.stage, v.kind]);
           await audit.record(t.q, { user: u, action: 'update', entity: 'project', entityId: id, projectId: id, before, after: v });
         } else {
-          const row = await t.one('insert into projects (code, name, company_id, location, rera_no, active, stage) values ($1, $2, $3, $4, $5, $6, coalesce($7, \'sales\')) returning id', [v.code, v.name, v.company_id, v.location, v.rera_no, v.active, v.stage]);
+          if (await t.one('select 1 from projects where code = $1', [v.code])) throw fail(409, `There is already a project with the code ${v.code}. Choose another code.`);
+          const row = await t.one('insert into projects (code, name, company_id, location, rera_no, active, stage, kind) values ($1, $2, $3, $4, $5, $6, coalesce($7, \'sales\'), coalesce($8, \'new\')) returning id', [v.code, v.name, v.company_id, v.location, v.rera_no, v.active, v.stage, v.kind]);
+          newId = row.id;
           await audit.record(t.q, { user: u, action: 'create', entity: 'project', entityId: row.id, projectId: row.id, after: v });
         }
       });
-      return res.json({ ok: true, ...(await overview(u)) });
+      return res.json({ ok: true, id: newId || id, ...(await overview(u)) });
     }
     if (b.action === 'building.save') {
       const v = { project_id: intOr(b.projectId), code: str(b.code, 20).toUpperCase(), name: str(b.name, 80), kind: KINDS.includes(b.kind) ? b.kind : 'sale', floors: intOr(b.floors) };
