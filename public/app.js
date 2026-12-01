@@ -4254,14 +4254,14 @@
         <div><label>Notice</label><select id="ntS"><option value="all">All</option><option value="none">No notice yet</option><option value="sent">Notice sent, period running</option><option value="over">Period over: ready to cancel</option></select></div>
         <div><label>Search</label><input id="ntQ" placeholder="Flat or buyer"></div></div>
         <p class="small muted" id="ntN" style="margin:8px 0"></p><div class="table-wrap" id="ntT"></div></div>
-      <div class="sticky-act no-print" id="ntA" hidden style="position:sticky;bottom:0;background:var(--panel,#fff);border-top:1px solid #ddd;padding:10px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <div class="sticky-act no-print" id="ntA" style="position:sticky;bottom:0;background:var(--panel,#fff);border-top:1px solid #ddd;padding:10px 0;display:none;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
         <b id="ntC"></b><div class="actions" style="margin:0"><button class="ghost" id="ntClr">Clear</button><button class="ghost" id="ntPv">See the notice</button>${N.canSend ? '<button id="ntGo">Send notices…</button>' : '<span class="small muted">Head CRM or Management sends the notices.</span>'}</div></div>`;
     $('#ntS').value = f.show;
     const list = () => all.filter((r) => r.days_overdue > f.days).filter((r) => { const s = state(r); return f.show === 'all' || (f.show === 'none' && !s) || (f.show === 'sent' && s && !s.over) || (f.show === 'over' && s && s.over); })
       .filter((r) => !f.q || `${r.unit_no} ${r.buyers}`.toLowerCase().includes(f.q)).sort((a, b) => b.days_overdue - a.days_overdue);
     const pill = (d) => `<span class="pill ${d > 120 ? 'bad' : d > 90 ? 'warn' : 'grey'}">${d}</span>`;
     const stTxt = (r) => { const s = state(r); if (!s) return '—'; const n = s.n; return `<span class="pill ${s.over ? 'bad' : 'warn'}" title="${esc(n.ref_no)}">${s.over ? 'Ready to cancel' : 'Sent ' + fmtD(String(n.notice_date).slice(0, 10))}</span><div class="small muted">${n.emailed_to ? 'emailed' : n.email_error ? esc(n.email_error) : 'not emailed'}${n.printed_at ? ' · printed' : ''} · till ${fmtD(String(n.cure_until).slice(0, 10))}</div>`; };
-    const act = () => { const n = picked.size, a = all.filter((r) => picked.has(r.booking_id)).reduce((x, r) => x + toNum(r.overdue), 0); $('#ntA').hidden = !n; $('#ntC').textContent = `${n} flat${n > 1 ? 's' : ''} ticked · ${cr(a)} overdue`; };
+    const act = () => { const n = picked.size, a = all.filter((r) => picked.has(r.booking_id)).reduce((x, r) => x + toNum(r.overdue), 0); $('#ntA').style.display = n ? 'flex' : 'none'; $('#ntC').textContent = `${n} flat${n > 1 ? 's' : ''} ticked · ${cr(a)} overdue`; };
     const draw = () => {
       const R = list();
       for (const id of [...picked]) if (!R.some((r) => r.booking_id === id)) picked.delete(id);
