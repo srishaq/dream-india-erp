@@ -272,7 +272,7 @@ function stackSvg(c){
     else if(r.flag==="latestart"){stroke="var(--late)";sw=1.6;dash=' stroke-dasharray="3 2"';}
     const tip=`${c.t.name} · ${r.name}: ${r.status==="cast"?"cast "+fmtN(r.fe):r.status==="progress"?stageName(r.p)+", cast forecast "+fmtN(r.fe):"plan cast "+fmt(r.planEnd)+(r.flag==="latestart"?" · should have started "+fmt(r.planStart):"")}`;
     g+=`<g class="stk-f" data-stk="${r.id}" tabindex="0" role="button" aria-label="${esc(tip)}"><rect x="${bx+(bw-top)/2}" y="${y+.7}" width="${top}" height="${fh-1.4}" rx="1.5" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}><title>${esc(tip)}</title></rect>${/Refuge/i.test(r.name)?`<rect x="${bx+(bw-top)/2}" y="${y+fh/2-.5}" width="${top}" height="1" fill="var(--faint)" opacity=".6"/>`:""}</g>`;
-    if(i%5===0||i===n-1||r===c.cur)g+=`<text x="${bx+bw+8}" y="${y+fh-2}" font-size="10" fill="${r===c.cur?"var(--text)":"var(--muted)"}" font-weight="${r===c.cur?700:400}">${esc(r.name.replace(/ Slab| \((A|B)-Wing\)| \(Refuge\)/g,""))} · ${r.status==="cast"?"cast "+fmtS(n2d(r.fe)):fmtS(r.planEnd)}${r===c.cur?" ◀ now":""}</text>`;
+    if(i%5===0||i===n-1||r===c.cur)g+=`<text x="${bx+bw+8}" y="${y+fh-2}" font-size="10" fill="${r===c.cur?"var(--text)":"var(--muted)"}" font-weight="${r===c.cur?700:400}">${esc(r.name.replace(/ Slab| \((A|B)-Wing\)| \(Refuge\)/g,""))} · ${(d=>`${r.status==="cast"?"cast ":""}${MON[+d.slice(5,7)-1]} ${d.slice(2,4)}`)(r.status==="cast"?n2d(r.fe):(r.planEnd||n2d(r.fe)))}${r===c.cur?" ◀ now":""}</text>`;
   });
   if(c.planDone>0){const py=base-c.planDone*fh;g+=`<line x1="${bx-16}" x2="${bx+bw+4}" y1="${py}" y2="${py}" stroke="var(--late)" stroke-width="1.5" stroke-dasharray="5 3"/><text x="${bx-18}" y="${py+3}" font-size="10" text-anchor="end" fill="var(--late)" font-weight="700">plan today</text>`;}
   g+=`<line x1="6" x2="${bx+bw+20}" y1="${base}" y2="${base}" stroke="var(--text)" stroke-width="2.2"/>`;
@@ -517,6 +517,41 @@ function matStats(){
   return {all,st};
 }
 const wastage=s=>s.theo>0?((s.theoUsed-s.theo)/s.theo*100):null;
+/* ---- Steel and RMC ordered till date against the Strubuild BOQ (Rafi Sir, 1 Dec 2026, from the Purchase Excel sheets) ---- */
+function vOrders(){
+  const O=(S.orders||{}).signature;if(!O)return "";
+  const B=O.boq||{},st=B.stage||{},full=B.full||{},ex=st.extra||{};
+  const q=v=>v==null?"—":fmtQty(Math.round(v*100)/100);
+  const df=v=>{if(v==null)return "—";const r=Math.round(v*10)/10;return r===0?"0":`<b style="color:${r>0?"var(--late)":"var(--ok)"}">${r>0?"+":"−"}${fmtQty(Math.abs(r))}</b>`;};
+  // steel by dia
+  const sd={};for(const r of O.steel.rows)for(const [d,v] of Object.entries(r.dias||{}))sd[d]=(sd[d]||0)+v;
+  const sTot=O.steel.rows.reduce((x,r)=>x+(+r.total||0),0), sSplit=Object.values(sd).reduce((x,v)=>x+v,0);
+  const dias=["8","10","12","16","20","25","32"];
+  const sb=d=>(st.dias?.[d]||0)+((ex.piles&&ex.piles.dias||{})[d]||0);
+  const sRows=dias.map(d=>`<tr><td><b>${d} mm</b></td><td class="n num">${q(sd[d]||0)}</td><td class="n num">${q(sb(d))}</td><td class="n num">${df((sd[d]||0)-sb(d))}</td><td class="n num">${q(full.dias?.[d])}</td><td class="n num">${q((full.dias?.[d]||0)-(sd[d]||0))}</td></tr>`).join("");
+  const sbT=dias.reduce((x,d)=>x+sb(d),0);
+  // rmc by grade
+  const rg={...(O.rmc.opening.grades||{})};for(const r of O.rmc.rows)rg[r.grade]=(rg[r.grade]||0)+r.qty;
+  const grades=["PCC","M30","M35","M40","M45","M50","M60"];
+  const ord=g=>g==="PCC"?(rg.M10||0)+(rg.M15||0):(rg[g]||0), rb=g=>g==="PCC"?(ex.pcc?.rmc||0):(st.grades?.[g]||0), rf=g=>g==="PCC"?(ex.pcc?.rmc||0):(full.grades?.[g]||0);
+  const rRows=grades.map(g=>`<tr><td><b>${g==="PCC"?"M10 + M15 (PCC / levelling)":g}</b></td><td class="n num">${q(ord(g))}</td><td class="n num">${q(rb(g))}</td><td class="n num">${df(ord(g)-rb(g))}</td><td class="n num">${q(rf(g))}</td><td class="n num">${q(rf(g)-ord(g))}</td></tr>`).join("");
+  const rOrd=grades.reduce((x,g)=>x+ord(g),0), rbT=grades.reduce((x,g)=>x+rb(g),0)+(ex.piles?.rmc||0), rfT=full.rmc||0;
+  const head=`<thead><tr><th></th><th class="n">Ordered till date</th><th class="n">Strubuild BOQ: work so far</th><th class="n">Difference</th><th class="n">Strubuild BOQ: whole project</th><th class="n">Still to order</th></tr></thead>`;
+  const byMonth={};for(const r of O.steel.rows){const m=r.date.slice(0,7);(byMonth[m]=byMonth[m]||{s:0,r:0}).s+=+r.total||0;}for(const r of O.rmc.rows){const m=r.date.slice(0,7);(byMonth[m]=byMonth[m]||{s:0,r:0}).r+=r.qty;}
+  return `<section class="panel"><div class="panel-head"><div><h3>Steel and RMC: ordered till date against the Strubuild BOQ</h3>
+      <p>From Purchase's steel and RMC sheets (to ${fmt(O.steel.rows.map(r=>r.date).sort().pop())} for steel, ${fmt(O.rmc.rows.map(r=>r.date).sort().pop())} for RMC) and ${esc(B.source||"the Strubuild BOQ")}. "Work so far" is the BOQ for ${esc(st.label||"the foundation")}. Difference = ordered − BOQ: <b style="color:var(--late)">+</b> ordered more than the BOQ for the work so far, <b style="color:var(--ok)">−</b> less.</p></div></div>
+    <h4 style="margin:4px 0">Steel (MT)</h4>
+    <div class="tablewrap"><table style="min-width:720px">${head}<tbody>${sRows}
+      <tr style="font-weight:800"><td>Total</td><td class="n num">${q(sTot)}</td><td class="n num">${q(sbT)}</td><td class="n num">${df(sTot-sbT)}</td><td class="n num">${q(full.steel)}</td><td class="n num">${q((full.steel||0)-sTot)}</td></tr></tbody></table></div>
+    <p class="hint" style="margin:4px 0 0">${O.steel.rows.length} steel deliveries${O.steel.bindingWire?" plus 1 MT binding wire":""}. The sizes add up to ${q(sSplit)} MT; the sheet's row totals come to ${q(sTot)} MT (some rows' sizes don't add up to their total, e.g. 11 Feb 2026). BOQ includes 5% wastage; work so far includes the shore piles (${q(ex.piles?.steel)} MT).</p>
+    <h4 style="margin:14px 0 4px">RMC (m³)</h4>
+    <div class="tablewrap"><table style="min-width:720px">${head}<tbody>${rRows}
+      ${ex.piles?`<tr><td><b>Shore piles</b> <span class="muted">(grade not split)</span></td><td class="n num">in grades above</td><td class="n num">${q(ex.piles.rmc)}</td><td class="n num">—</td><td class="n num">${q(ex.piles.rmc)}</td><td class="n num">—</td></tr>`:""}
+      <tr style="font-weight:800"><td>Total</td><td class="n num">${q(rOrd)}</td><td class="n num">${q(rbT)}</td><td class="n num">${df(rOrd-rbT)}</td><td class="n num">${q(rfT)}</td><td class="n num">${q(rfT-rOrd)}</td></tr></tbody></table></div>
+    <p class="hint" style="margin:4px 0 0">Includes ${q(Object.values(O.rmc.opening.grades||{}).reduce((x,v)=>x+v,0))} m³ ordered ${fmt(O.rmc.opening.from)} to ${fmt(O.rmc.opening.to)} (the sheet's opening total by grade) and ${O.rmc.rows.length} deliveries after that. BOQ includes 1.5% wastage.</p>
+    <details><summary class="hint" style="cursor:pointer">Ordered month by month</summary><div class="tablewrap"><table><thead><tr><th>Month</th><th class="n">Steel (MT)</th><th class="n">RMC (m³)</th></tr></thead><tbody>${Object.keys(byMonth).sort().map(m=>`<tr><td>${MON[+m.slice(5)-1]} ${m.slice(0,4)}</td><td class="n num">${q(byMonth[m].s)}</td><td class="n num">${q(byMonth[m].r)}</td></tr>`).join("")}</tbody></table></div></details>
+  </section>`;
+}
 function vMaterials(){
   const {all,st}=matStats(), w=canW(), f=S.matFilter||"all", mk=S.matKind||"all";
   const steel=st.steel, rmc=st.rmc, ws=wastage(steel), wr=wastage(rmc);
@@ -537,7 +572,7 @@ function vMaterials(){
     const detail=i.type==="used"?[slabName(i.slab),+i.theo>0?`design ${fmtQty(+i.theo)} ${esc(i.unit||m.u)}`:"",i.note].filter(Boolean).map(esc).join(" · "):[i.supplier,i.challan?`challan ${i.challan}`:""].filter(Boolean).map(esc).join(" · ");
     return `<tr><td class="num">${fmt(i.date)}</td><td>${i.type==="used"?`<span class="pill prog">Used</span>`:`<span class="pill okp">Received</span>`}</td><td><b>${esc(i.material==="other"?(i.spec||"Other"):m.n)}</b>${i.material!=="other"&&i.spec?`<span class="sub">${esc(i.spec)}</span>`:""}</td><td class="n num">${fmtQty(+i.qty||0)} ${esc(i.unit||m.u)}</td><td>${esc(tname(i.tower))}</td><td style="color:var(--muted)">${detail||"—"}</td>
       <td>${w&&!String(i.id).startsWith("pour-")?`<button class="btn small ghost" data-voidmat="${i.date}|${i.id}">Remove</button>`:""}</td></tr>`}).join("")||`<tr><td colspan="7" class="empty">Nothing logged yet.</td></tr>`;
-  return `${head}
+  return `${vOrders()}${head}
     ${w?`<section class="quick"><button class="qa" data-newmat="in" style="--tone:var(--t2);--tint:#EEE8F4"><span class="ic">${icon("materials")}</span><span class="qt"><b>Log receipt</b><span class="qs">Delivery with challan no.</span></span></button><button class="qa" data-newmat="used" style="--tone:var(--t3);--tint:#DFF3F5"><span class="ic">${icon("box")}</span><span class="qt"><b>Log consumption</b><span class="qs">Steel issued, RMC poured</span></span></button></section>`:""}
     <div class="two">
       <section class="panel"><div class="panel-head"><div><h3>Stock to date</h3><p>All receipts and consumption since the start.</p></div></div>
@@ -1414,6 +1449,7 @@ function setRole(){
   db.collection("dpr").orderBy("date","desc").limit(1000).onSnapshot(s=>{S.dpr=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));render();if(S.view==="dpr")renderDprBy();},()=>{});
   db.collection("materials").orderBy("date","desc").limit(1000).onSnapshot(s=>{S.mats=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));render();},()=>{});
   db.collection("works").onSnapshot(s=>{S.works=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));render();},()=>{});
+  db.collection("orders").onSnapshot(s=>{S.orders=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));render();},()=>{});
   db.collection("pours").onSnapshot(s=>{S.pours=Object.fromEntries(s.docs.map(d=>[d.id,{id:d.id,...d.data()}]));render();},()=>{});
   const net=()=>{$("#offline").hidden=navigator.onLine;};window.addEventListener("online",net);window.addEventListener("offline",net);net();
   let day=todayIso();setInterval(()=>{if(todayIso()!==day){day=todayIso();render();}},60000);
