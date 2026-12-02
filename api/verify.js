@@ -3,7 +3,7 @@
 const db = require('../lib/db');
 const auth = require('../lib/auth');
 const audit = require('../lib/audit');
-const { has } = require('../lib/roles');
+const { has, salesDesk } = require('../lib/roles');
 const { needProject, bookingFor } = require('../lib/access');
 const { route, fail, str, intOr } = require('../lib/http');
 
@@ -13,6 +13,7 @@ module.exports = route({
   GET: async (req, res) => {
     const u = await auth.guard(req, res); if (!u) return;
     if (!has(u, 'inventory.view') && !has(u, 'ledger.view')) throw fail(403, 'Your role does not allow this.');
+    if (salesDesk(u)) throw fail(403, 'Data to verify is for the CRM and Accounts teams, not the sales team.');
     if (req.query.booking) {
       const bk = await bookingFor(u, intOr(req.query.booking));
       return res.json({ rows: await db.q("select id, kind, severity, detail, status, resolution from import_issues where booking_id = $1 order by status, id", [bk.id]), canResolve: canResolve(u) });

@@ -19,7 +19,11 @@ async function who(req, res, perms) {
   if (!perms.some((p) => has(u, p))) { res.status(403).json({ error: 'Your role does not allow this.' }); return null; }
   return u;
 }
-const VIEW = ['tm.view', 'tm.manage'], ENTRY = ['tm.entry', 'tm.manage', 'tm.view'], MANAGE = ['tm.manage'];
+const VIEW = ['tm.view', 'tm.manage'], ENTRY = ['tm.entry', 'tm.manage', 'tm.view', 'tm.sheets'], MANAGE = ['tm.manage'];
+// Rafi Sir, 2 Dec 2026: the GRE adds a telecaller who joins at the site (tm.callers); the sourcing managers make the day's
+// call sheets (tm.sheets) but do not see a project's full report.
+const CALLERS = ['tm.manage', 'tm.callers'], SHEETS = ['tm.manage', 'tm.sheets'];
+const noProjectReport = (u) => has(u, 'sourcing.work') && !has(u, 'sourcing.all') && !has(u, 'tm.manage') && !has(u, 'mgmt.view');
 
 async function sheetRows(where, params) {
   return db.q(`select s.id, s.sheet_date, s.leads, s.status, s.created_at, s.entered_at, c.name as caller, p.name as project, s.tm_project_id,
@@ -34,6 +38,7 @@ const staff = route({
     // and the rows behind any figure (?drill=<figure>&val=…&project=…&q=…&page=…; page=-1 gives every row for a download)
     if (Q.results || Q.drill) {
       const u = await who(req, res, ['tm.view', 'tm.manage', 'mgmt.view']); if (!u) return;
+      if (noProjectReport(u)) throw fail(403, 'The project report is not on your login.');
       const R = require('../lib/tm-results');
       const pid = intOr(Q.results || Q.project);
       const p = await db.one('select id, name, location, status, history, project_id from tm_projects where id = $1', [pid]);
@@ -70,6 +75,14 @@ const staff = route({
       const rows = await sheetRows('($1::text is null or s.status = $1)', [st]);
       return res.json({ rows: rows.map((r) => ({ ...r, sheet_date: TM.iso(r.sheet_date) })) });
     }
+    if (Q.callers) {
+      if (!(await who(req, res, [...VIEW, 'tm.callers', 'tm.sheets']))) return;
+      const rows = await db.q(`select c.*, (select count(*)::int from tm_outcomes o where o.caller_id = c.id) as calls,
+          (select count(distinct call_date)::int from tm_outcomes o where o.caller_id = c.id) as days,
+          (select count(*)::int from tm_outcomes o where o.caller_id = c.id and o.code = 2) as visits
+        from tm_callers c order by c.active desc, c.name`);
+      return res.json({ rows: rows.map((r) => ({ ...r, joined_on: TM.iso(r.joined_on) })) });
+    }
     if (!(await who(req, res, VIEW))) return;
     if (Q.overview) {
       const pid = intOr(Q.project);
@@ -96,13 +109,6 @@ const staff = route({
       const erp = await db.q('select id, name from projects order by name');
       return res.json({ rows: rows.map((r) => ({ ...r, upload_until: TM.iso(r.upload_until) })), erpProjects: erp });
     }
-    if (Q.callers) {
-      const rows = await db.q(`select c.*, (select count(*)::int from tm_outcomes o where o.caller_id = c.id) as calls,
-          (select count(distinct call_date)::int from tm_outcomes o where o.caller_id = c.id) as days,
-          (select count(*)::int from tm_outcomes o where o.caller_id = c.id and o.code = 2) as visits
-        from tm_callers c order by c.active desc, c.name`);
-      return res.json({ rows: rows.map((r) => ({ ...r, joined_on: TM.iso(r.joined_on) })) });
-    }
     if (Q.lookup) return res.json(await TM.lookup(Q.lookup));
     if (Q.settings) { const D2 = require('../lib/cp-docs'); return res.json({ settings: await TM.settings(), agreement: await D2.agreementText(), defaultAgreement: D2.AGREEMENT,
       people: await db.q("select id, name, role from users where not disabled and role in ('admin', 'management', 'sales', 'crm', 'head_crm', 'marketing') order by name") }); }
@@ -119,13 +125,13 @@ const staff = route({
   POST: async (req, res, b) => {
     const a = b.action;
     if (a === 'outcomes-save') {
-      const u = await who(req, res, ['tm.entry', 'tm.manage']); if (!u) return;
+      const u = await who(req, res, ['tm.entry', 'tm.manage', 'tm.sheets']); if (!u) return;
       const r = await TM.saveOutcomes({ sheetId: intOr(b.sheetId), entries: b.entries, userId: u.id });
       await audit.record(db.q, { user: u, action: 'tm-outcomes', entity: 'tm-sheet', entityId: intOr(b.sheetId), after: r });
       return res.json(r);
     }
     if (a === 'sheet-scan') { // read a photo / scan of the filled sheet; nothing is saved until staff press Save
-      const u = await who(req, res, ['tm.entry', 'tm.manage']); if (!u) return;
+      const u = await who(req, res, ['tm.entry', 'tm.manage', 'tm.sheets']); if (!u) return;
       const s = (await sheetRows('s.id = $1', [intOr(b.sheetId)]))[0];
       if (!s) throw fail(404, 'Call sheet not found.');
       const leads = await db.q('select id, mobile, name from tm_leads where sheet_id = $1 order by id', [s.id]);
@@ -133,7 +139,7 @@ const staff = route({
       await audit.record(db.q, { user: u, action: 'tm-sheet-scan', entity: 'tm-sheet', entityId: s.id, after: { read: r.rows.length, pages: (b.files || []).length } });
       return res.json(r);
     }
-    const u = await who(req, res, MANAGE); if (!u) return;
+    const u = await who(req, res, a === 'caller-save' ? CALLERS : a === 'sheets-make' || a === 'sheet-cancel' ? SHEETS : MANAGE); if (!u) return;
     if (a === 'campaign-preview') return res.json(await require('../lib/tm-campaigns').preview({ projectId: intOr(b.projectId), kind: b.kind, filters: b.filters }));
     if (a === 'campaign-save') {
       const r = await require('../lib/tm-campaigns').save(u, { ...b, id: intOr(b.id) });
@@ -196,6 +202,7 @@ const staff = route({
       const r = b.id
         ? await db.one('update tm_callers set name = $1, mobile = $2, daily_rate = $3, active = $4, joined_on = coalesce($5, joined_on), agency = $6 where id = $7 returning id', [...vals, intOr(b.id)])
         : await db.one('insert into tm_callers (name, mobile, daily_rate, active, joined_on, agency, roster_on) values ($1, $2, $3, $4, coalesce($5::date, current_date), $6, current_date) returning id', vals);
+      await audit.record(db.q, { user: u, action: b.id ? 'tm-caller-edit' : 'tm-caller-add', entity: 'tm-caller', entityId: r.id, after: { name, mobile: vals[1], dailyRate: vals[2], active: vals[3], agency: vals[5] } });
       return res.json({ id: r.id });
     }
     if (a === 'callers-import') { // the agency's list of callers coming to work
@@ -212,6 +219,7 @@ const staff = route({
       const r = await db.one("update tm_sheets set status = 'cancelled' where id = $1 and status = 'out' returning id", [intOr(b.id)]);
       if (!r) throw fail(409, 'Only a sheet that is still out can be cancelled.');
       await db.q('update tm_leads set sheet_id = null, caller_id = null where sheet_id = $1', [r.id]);
+      await audit.record(db.q, { user: u, action: 'tm-sheet-cancel', entity: 'tm-sheet', entityId: r.id });
       return res.json({ ok: true });
     }
     if (a === 'parse') return res.json({ rows: parseFile(b.file, b.name, 30000) });

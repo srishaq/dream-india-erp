@@ -21,7 +21,9 @@ async function state(req) {
   if (!u) return { state: 'ready', user: null };
   // sections brought over from the staff portal (Construction, Purchase, Drawings, HR & Admin) this login may open
   const pu = await require('../lib/portal/auth').session(req).catch(() => null);
-  const sections = pu ? require('../lib/portal/auth').publicUser(pu).modules.filter((m) => ['site', 'purchase', 'drawings', 'hr'].includes(m)) : [];
+  // the sales team keeps only HR & Admin: no Site & purchase or Drawings (Rafi Sir, 2 Dec 2026)
+  const allowed = require('../lib/roles').salesDesk(u) ? ['hr'] : ['site', 'purchase', 'drawings', 'hr'];
+  const sections = pu ? require('../lib/portal/auth').publicUser(pu).modules.filter((m) => allowed.includes(m)) : [];
   const nda = u.must_change ? null : await require('../lib/nda').pending(u);
   return { state: 'ready', user: { ...auth.publicUser(u), sections, ...(nda ? { nda } : {}) } };
 }

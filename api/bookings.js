@@ -4,7 +4,7 @@
 const db = require('../lib/db');
 const auth = require('../lib/auth');
 const audit = require('../lib/audit');
-const { has } = require('../lib/roles');
+const { has, salesDesk } = require('../lib/roles');
 const { needProject, bookingFor, notOwn } = require('../lib/access');
 const { raise, daysToPay, addDays, today } = require('../lib/demands');
 const { toPaise, rupees } = require('../lib/money');
@@ -96,6 +96,7 @@ module.exports = route({
   GET: async (req, res) => {
     const u = await auth.guard(req, res); if (!u) return;
     if (!has(u, 'inventory.view') && !has(u, 'ledger.view')) return res.status(403).json({ error: 'Your role does not allow this.' });
+    if (salesDesk(u)) return res.status(403).json({ error: 'The sales team works in Pre-sales & Sales; Sales & CRM is not on your login.' });
     if (req.query.id) {
       const d = await detail(u, intOr(req.query.id));
       if (!has(u, 'ledger.view')) { // Sales: the booking and buyers, not the money received or owed

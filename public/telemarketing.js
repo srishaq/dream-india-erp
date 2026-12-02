@@ -40,9 +40,10 @@
   function tabs() {
     const all = [
       ['overview', 'Overview', can('tm.view') || can('tm.manage')], ['reports', 'Reports', can('tm.view') || can('tm.manage') || can('mgmt.view')], ['partners', 'Partners', can('tm.view') || can('tm.manage')],
-      ['launches', 'Projects', can('tm.view') || can('tm.manage')], ['sheets', 'Call sheets', true], ['campaigns', 'SMS & AI calls', can('tm.view') || can('tm.manage')], ['lookup', 'Lookup', can('tm.view') || can('tm.manage')],
-      ['callers', 'Telecallers', can('tm.view') || can('tm.manage')], ['import', 'Earlier numbers', can('tm.manage')], ['settings', 'Settings', can('tm.manage')],
+      ['launches', 'Projects', can('tm.view') || can('tm.manage')], ['sheets', 'Call sheets', can('tm.view') || can('tm.manage') || can('tm.entry') || can('tm.sheets')], ['campaigns', 'SMS & AI calls', can('tm.view') || can('tm.manage')], ['lookup', 'Lookup', can('tm.view') || can('tm.manage')],
+      ['callers', 'Telecallers', can('tm.view') || can('tm.manage') || can('tm.callers')], ['import', 'Earlier numbers', can('tm.manage')], ['settings', 'Settings', can('tm.manage')],
     ].filter((t) => t[2]);
+    if (!all.length) return [['sheets', 'Call sheets', true]];
     if (!all.some((t) => t[0] === tab)) tab = all[0][0];
     return all;
   }
@@ -184,15 +185,16 @@
 
   // ---------- Call sheets ----------
   async function sheets() {
-    const [s, cl, pr] = await Promise.all([C.api('/api/tm?sheets=1'), can('tm.manage') ? C.api('/api/tm?callers=1') : null, can('tm.manage') ? C.api('/api/tm?projects=1') : null]);
+    const mk = can('tm.manage') || can('tm.sheets'); // sourcing makes the day's sheets too (2 Dec 2026)
+    const [s, cl, pr] = await Promise.all([C.api('/api/tm?sheets=1'), mk ? C.api('/api/tm?callers=1') : null, mk ? C.api('/api/tm?projects=1') : null]);
     const out = s.rows.filter((r) => r.status === 'out'), done = s.rows.filter((r) => r.status !== 'out');
     const row = (r) => `<tr><td>${dd(r.sheet_date)}</td><td>#${r.id}</td><td>${esc(r.caller)}</td><td>${esc(r.project)}</td><td class="num">${r.leads}</td>
       <td>${r.status === 'out' ? '<span class="pill warn">With the caller</span>' : r.status === 'entered' ? `<span class="pill good">Entered · ${r.calls} calls</span>` : '<span class="pill grey">Cancelled</span>'}</td>
-      <td class="row-acts"><button class="small ghost" data-pr="${r.id}">Print</button> ${r.status === 'out' ? `<button class="small" data-en="${r.id}">Enter outcomes</button>${can('tm.manage') ? ` <button class="small danger" data-cx="${r.id}">Cancel</button>` : ''}` : r.status === 'entered' ? `<button class="small ghost" data-en="${r.id}">View</button>` : ''}</td></tr>`;
+      <td class="row-acts"><button class="small ghost" data-pr="${r.id}">Print</button> ${r.status === 'out' ? `<button class="small" data-en="${r.id}">Enter outcomes</button>${mk ? ` <button class="small danger" data-cx="${r.id}">Cancel</button>` : ''}` : r.status === 'entered' ? `<button class="small ghost" data-en="${r.id}">View</button>` : ''}</td></tr>`;
     const head = '<thead><tr><th>Date</th><th>Sheet</th><th>Caller</th><th>Project</th><th class="num">Numbers</th><th>Status</th><th></th></tr></thead>';
     const active = cl ? cl.rows.filter((c) => c.active) : [];
     const projs = pr ? pr.rows.filter((p) => p.status !== 'closed' || p.history) : [];
-    body(`${can('tm.manage') ? `<div class="panel"><h2>Make today's call sheets</h2>
+    body(`${mk ? `<div class="panel"><h2>Make today's call sheets</h2>
       ${active.length && projs.length ? `<form id="tmMk"><div class="row"><div><label>Project</label><select name="projectId">${projOpts(projs, '')}</select></div><div><label>Date</label><input type="date" name="date" value="${today()}"></div></div>
         <label>Callers working today ${active.some((c) => String(c.roster_on || '').slice(0, 10) === today()) ? '<span class="muted small">(ticked: on today\'s agency list)</span>' : ''}</label><div class="tm-legend">${(() => { const onList = active.some((c) => String(c.roster_on || '').slice(0, 10) === today()); return active.map((c) => `<label class="check" style="margin:0"><input type="checkbox" name="c" value="${c.id}" ${!onList || String(c.roster_on || '').slice(0, 10) === today() ? 'checked' : ''}> ${esc(c.name)}${c.agency ? ` <span class="muted small">${esc(c.agency)}</span>` : ''}</label>`).join(''); })()}</div>
         <div class="row"><div><label>Numbers per caller</label><input type="number" name="per" value="100" min="1" max="300"></div><div></div></div>
@@ -227,7 +229,7 @@
   }
   async function enter(id) {
     const d = await C.api('/api/tm?sheet=' + id);
-    const locked = d.sheet.status !== 'out' || !(can('tm.entry') || can('tm.manage'));
+    const locked = d.sheet.status !== 'out' || !(can('tm.entry') || can('tm.manage') || can('tm.sheets'));
     body(`<p class="crumbs"><a href="#" id="tmBack">← Call sheets</a></p>
       <div class="panel"><h2>Sheet #${d.sheet.id} · ${esc(d.sheet.caller)}</h2><p class="muted">${esc(d.sheet.project)} · ${dd(d.sheet.sheet_date)} · ${d.leads.length} numbers</p>
       <div class="tm-legend">${Object.entries(CODES).map(([k, v]) => `<span><b>${k}</b> ${v}</span>`).join('')}<span><b>blank</b> not called</span></div>
@@ -308,7 +310,7 @@
     const d = await C.api('/api/tm?callers=1');
     const td = today(), ags = [...new Set(d.rows.map((c) => c.agency).filter(Boolean))].sort();
     let F = { q: '', show: 'working' };
-    body(`<div class="tm-tools">${can('tm.manage') ? '<button id="tmUpC">Upload the agency\'s list</button><button class="ghost" id="tmAddC">Add one telecaller</button>' : ''}
+    body(`<div class="tm-tools">${can('tm.manage') ? '<button id="tmUpC">Upload the agency\'s list</button>' : ''}${can('tm.manage') || can('tm.callers') ? '<button class="ghost" id="tmAddC">Add a new telecaller</button>' : ''}
         <input id="tmCQ" placeholder="Search name, mobile or agency" style="min-width:240px">
         <select id="tmCS"><option value="working">Working</option><option value="today">On today's list</option><option value="all">Everyone</option><option value="left">Left</option></select>
         <span class="muted small" id="tmCN"></span></div>
@@ -319,7 +321,7 @@
         && (!q || [c.name, c.mobile, c.agency].join(' ').toLowerCase().includes(q)));
       $('#tmCN').textContent = `${rows.length} of ${d.rows.length}`;
       $('#tmCT').innerHTML = rows.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.agency || '')}</td><td class="num">${rs(c.daily_rate)}</td><td>${c.roster_on ? dd(c.roster_on) : ''}</td><td class="num">${c.days}</td><td class="num">${nf(c.calls)}</td><td class="num">${c.visits}</td>
-        <td>${c.active ? '<span class="pill good">Working</span>' : '<span class="pill grey">Left</span>'}</td><td>${can('tm.manage') ? `<button class="small ghost" data-ec="${c.id}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">No telecallers here.</td></tr>';
+        <td>${c.active ? '<span class="pill good">Working</span>' : '<span class="pill grey">Left</span>'}</td><td>${can('tm.manage') || can('tm.callers') ? `<button class="small ghost" data-ec="${c.id}">Edit</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">No telecallers here.</td></tr>';
       $$('[data-ec]').forEach((b) => (b.onclick = () => form(d.rows.find((x) => x.id === +b.dataset.ec))));
     };
     $('#tmCQ').oninput = (e) => { F.q = e.target.value.trim(); draw(); };
@@ -363,8 +365,11 @@
   let rproj = null;
   let rview = 'daily', P = null;
   async function reports() {
+    // the sourcing managers see daily performance, not a project's full report (Rafi Sir, 2 Dec 2026)
+    const noProject = can('sourcing.work') && !can('sourcing.all') && !can('tm.manage') && !can('mgmt.view');
     const pr = (await C.api('/api/tm?projects=1')).rows;
-    const sw = `<div class="tm-tools" style="margin:0 0 12px"><button type="button" class="${rview === 'daily' ? '' : 'ghost'}" data-rv="daily">Daily performance</button><button type="button" class="${rview === 'project' ? '' : 'ghost'}" data-rv="project">Project report</button></div>`;
+    const sw = `<div class="tm-tools" style="margin:0 0 12px"><button type="button" class="${rview === 'daily' ? '' : 'ghost'}" data-rv="daily">Daily performance</button>${noProject ? '' : `<button type="button" class="${rview === 'project' ? '' : 'ghost'}" data-rv="project">Project report</button>`}</div>`;
+    if (noProject) rview = 'daily';
     if (rview === 'daily') { body(sw + '<div id="tmRep"></div>'); hookRv(); return daily(pr); }
     if (!pr.some((p) => String(p.id) === String(rproj))) rproj = (pr.find((p) => p.history) || pr[0] || {}).id;
     if (!rproj) return body(sw + '<div class="panel"><p class="muted">No projects yet.</p></div>');

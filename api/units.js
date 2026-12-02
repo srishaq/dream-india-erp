@@ -41,6 +41,7 @@ async function parking(projectId) {
 module.exports = route({
   GET: async (req, res) => {
     const u = await auth.guard(req, res, 'inventory.view'); if (!u) return;
+    if (require('../lib/roles').salesDesk(u)) throw fail(403, 'The sales team works in Pre-sales & Sales; Sales & CRM is not on your login.'); // sales books from the cost sheet in Pre-sales & Sales
     const projectId = needProject(u, intOr(req.query.project));
     // Parking inventory (4 Nov meeting): total spaces (set by CRM), allotted = spaces on live bookings, balance free
     if (req.query.parking) return res.json(await parking(projectId));

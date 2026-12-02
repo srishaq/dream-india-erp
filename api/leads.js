@@ -57,7 +57,8 @@ const OUTCOMES = {
 const QUALIFY = { budget: 120, bhk: 40, purpose: 40, timeline: 60, area: 120, project: 80 };
 
 // a lead this login may see: everyone with leads.all; others only what is theirs (assigned or handed to them)
-const mine = (u, n) => (canAll(u) ? 'true' : `(l.assigned_to = $${n} or l.handed_to = $${n})`);
+// the closing manager (leads.visited, 2 Dec 2026) also sees every lead whose site visit is done, to call them and close
+const mine = (u, n) => (canAll(u) ? 'true' : `(l.assigned_to = $${n} or l.handed_to = $${n}${has(u, 'leads.visited') ? ' or l.visit_at is not null' : ''})`);
 const projOk = (u) => `(l.project_id is null or l.project_id = any(array[${u.projects.map(Number).filter(Boolean).join(',') || 0}]::int[]))`;
 
 async function list(u) {
@@ -134,7 +135,7 @@ module.exports = route({
     const approvals = may ? await db.q(`select o.id, o.lead_id, o.discount, o.discount_pct, o.av, o.client_ask, o.created_at, u.unit_no, p.name as project, l.name as lead_name, l.phone, c.name as by_name
         from mkt_offers o join units u on u.id = o.unit_id join projects p on p.id = u.project_id join mkt_leads l on l.id = o.lead_id left join users c on c.id = o.created_by
         where o.status = 'pending' order by o.id`) : [];
-    return res.json({ me: { id: u.id, name: u.name, all: canAll(u), role: u.role, approver: may, sells: has(u, 'booking.create'), tabs: tabsFor(u) }, today: istToday(), leads: await list(u), summary: await summary(u),
+    return res.json({ me: { id: u.id, name: u.name, all: canAll(u), role: u.role, approver: may, sells: has(u, 'booking.create'), walkin: has(u, 'leads.walkin') || has(u, 'booking.create'), tabs: tabsFor(u) }, today: istToday(), leads: await list(u), summary: await summary(u),
       projects, people, outcomes: OUTCOMES, reasons: REASONS, approvals, sales: { limitPct: set.limitPct, holdHours: set.holdHours } });
   },
 
@@ -158,11 +159,16 @@ module.exports = route({
 
     if (a === 'walkin') {
       // someone walked into the site office: the sales person who met them takes it, the visit already done
-      if (!has(u, 'booking.create') && !(canAll(u) && u.role !== 'presales')) throw fail(403, 'Walk-ins are added by sales.');
+      // sales, a manager, or the GRE at the site (leads.walkin, 2 Dec 2026), who passes the customer to a sales person
+      if (!has(u, 'booking.create') && !has(u, 'leads.walkin') && !(canAll(u) && u.role !== 'presales')) throw fail(403, 'Walk-ins are added by sales.');
       const projectId = intOr(d.projectId) || null;
       if (projectId && !u.projects.includes(projectId)) throw fail(403, 'That project is not on your login.');
       let to = { id: u.id, name: u.name };
-      if (d.to && intOr(d.to) !== u.id) {
+      // the GRE does not sell: the customer goes to the sales person chosen, or to whoever's turn it is
+      if (u.role === 'presales' && !has(u, 'booking.create') && !(d.to && intOr(d.to) !== u.id)) {
+        to = await nextSales(projectId);
+        if (!to) throw fail(400, 'No sales login opens this project yet: choose the sales person who meets them.');
+      } else if (d.to && intOr(d.to) !== u.id) {
         if (!canAll(u)) throw fail(403, 'A walk-in is yours: you met them.');
         to = await db.one("select id, name from users where id = $1 and not disabled and role in ('sales', 'presales', 'management', 'admin', 'head_crm')", [intOr(d.to)]);
         if (!to) throw fail(400, 'Choose the sales person who met them.');

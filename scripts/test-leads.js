@@ -209,7 +209,12 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const again = await admin('/api/leads', { action: 'walkin', name: 'Kiran Desai', phone: '9820080001', to: zoya.id });
     assert.equal(again.kept, true); assert.equal(again.with, 'amaan');
     assert.equal((await crm('/api/leads', { action: 'walkin', phone: '9820080002' })).status, 403);
-    assert.equal((await asma('/api/leads', { action: 'walkin', phone: '9820080003' })).status, 403, 'pre-sales does not take walk-ins');
+    // Rafi Sir, 2 Dec 2026: the GRE enters the site visit and passes the customer to sales (whoever's turn it is)
+    const gw = await asma('/api/leads', { action: 'walkin', name: 'Rohit Jain', phone: '9820080003', projectId: sig.id });
+    assert.equal(gw.ok, true, gw.error); assert.notEqual(gw.with, 'asma', 'the GRE does not keep it: it goes to sales');
+    const gl = await db.one('select handed_to, visit_at, status from mkt_leads where id = $1', [gw.id]);
+    assert.ok(gl.visit_at); assert.equal(gl.status, 'visit'); assert.ok(gl.handed_to && gl.handed_to !== asma.id);
+    assert.equal((await asma('/api/leads')).me.walkin, true);
   });
 
   await step('Sourcing: first visit needs a photo and saves the office; later visits are verified within 150 m', async () => {
@@ -253,6 +258,39 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal((await db.one("select count(*)::int as n from mkt_offers where lead_id = $1 and status = 'booked'", [offerLead])).n, 1);
     const s = (await admin('/api/leads')).summary;
     assert.ok(s.offers >= 1 && s.booked >= 2); assert.ok(s.bySales.find((x) => x.name === 'amaan'));
+  });
+
+  await step('ERP set-up for staff (2 Dec 2026): the sales team sees no Sales & CRM, targets, verify or Set-up; GRE adds callers; sourcing makes sheets and adds partners', async () => {
+    const saniya = await mk('saniya', 'sales'), anas = await mk('anasshaikh', 'sourcing');
+    for (const [who, c] of [['asma', asma], ['saniya', saniya], ['anas', anas], ['amaan', amaan]]) {
+      assert.equal((await c('/api/bookings?project=' + sig.id)).status, 403, who + ': no bookings list');
+      assert.equal((await c('/api/units?project=' + sig.id)).status, 403, who + ': no inventory page');
+      assert.equal((await c('/api/verify')).status, 403, who + ': no data to verify');
+      assert.equal((await c('/api/targets?project=' + sig.id)).status, 403, who + ': no sales targets');
+      const s = await c('/api/session');
+      assert.ok(!(s.user.sections || []).some((x) => ['site', 'purchase', 'drawings'].includes(x)), who + ': no Site & purchase');
+    }
+    assert.notEqual((await crm('/api/units?project=' + sig.id)).status, 403, 'the CRM team still opens inventory');
+    // the closing manager sees every lead whose site visit is done, and can call it
+    const visited = await db.one("select id from mkt_leads where visit_at is not null and handed_to <> $1 and status in ('visit', 'contacted') limit 1", [saniya.id]);
+    assert.ok((await saniya('/api/leads')).leads.some((l) => l.id === visited.id), 'closing manager sees visited leads');
+    const call = await saniya('/api/leads', { action: 'log', id: visited.id, outcome: 'spoke', note: 'Called after the visit' });
+    assert.equal(call.ok, true, call.error);
+    // the GRE adds a new telecaller; sourcing cannot
+    const tc = await asma('/api/tm', { action: 'caller-save', name: 'Nida Khan', mobile: '9820099001', dailyRate: 800 });
+    assert.ok(tc.id, tc.error); assert.ok((await asma('/api/tm?callers=1')).rows.some((r) => r.name === 'Nida Khan'));
+    assert.equal((await anas('/api/tm', { action: 'caller-save', name: 'X', mobile: '9820099002' })).status, 403);
+    assert.equal((await asma('/api/tm?overview=1')).status, 403, 'the GRE does not open the rest of telemarketing');
+    // sourcing opens call sheets (and may make them), but not a project's full report
+    assert.equal((await anas('/api/tm?sheets=1')).status, 200);
+    const tp = await db.one("insert into tm_projects (name, status) values ('Test launch', 'open') returning id").catch(() => null);
+    if (tp) assert.equal((await anas('/api/tm?results=' + tp.id)).status, 403, 'no project report for sourcing');
+    // sourcing adds a channel partner without a visit
+    const cp = await anas('/api/sourcing', { action: 'partner.add', name: 'Harbour View Realty', contactPerson: 'Imran Shaikh', phone: '98200 55667', officeArea: 'Jogeshwari' });
+    assert.equal(cp.ok, true, cp.error);
+    assert.equal((await anas('/api/sourcing', { action: 'partner.add', name: 'harbour view realty', contactPerson: 'X', phone: '9820055668' })).status, 409, 'same firm twice');
+    assert.equal((await anas('/api/sourcing', { action: 'partner.add', name: 'Other Firm', contactPerson: 'X', phone: '9820055667' })).status, 409, 'same mobile twice');
+    assert.ok((await anas('/api/sourcing')).partners.some((p) => p.id === cp.id));
   });
 
   console.log(`\n${n} pre-sales & sales checks passed.`);

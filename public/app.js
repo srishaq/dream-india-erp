@@ -352,9 +352,9 @@
   const PAGES = [
     { key: 'home', label: 'Home', show: () => true },
     { key: 'mgmt', label: 'Management dashboard', show: () => can('mgmt.view') },
-    { key: 'mkthub', label: 'Marketing', show: () => anyOf('marketing.view', 'tm.view', 'tm.manage', 'tm.entry') },
+    { key: 'mkthub', label: 'Marketing', show: () => anyOf('marketing.view', 'tm.view', 'tm.manage', 'tm.entry', 'tm.sheets', 'tm.callers') },
     { key: 'marketing', label: 'Campaigns & leads', show: () => can('marketing.view'), sub: true },
-    { key: 'telemarketing', label: 'Telemarketing', show: () => anyOf('tm.view', 'tm.manage', 'tm.entry'), sub: true },
+    { key: 'telemarketing', label: 'Telemarketing', show: () => anyOf('tm.view', 'tm.manage', 'tm.entry', 'tm.sheets', 'tm.callers'), sub: true },
     { key: 'opportunities', label: 'New opportunities (feasibility)', show: () => anyOf('masters.edit', 'mgmt.view') },
     { key: 'feasibility', label: 'Feasibility', show: () => anyOf('masters.edit', 'mgmt.view') && !!proj, sub: true },
     { key: 'pdocs', label: 'Project documents', show: () => anyOf('mgmt.view', 'accounts.view', 'masters.edit') && !!proj, sub: true },
@@ -445,6 +445,19 @@
     { key: 'users', label: 'Logins', show: () => can('users.manage') },
     { key: 'audit', label: 'Audit log', show: () => can('audit.view') },
   ];
+  // Rafi Sir, 2 Dec 2026 (ERP set-up for staff): the sales team (GRE / pre-sales, closing manager, sales head, sourcing)
+  // does not see Sales & CRM, CRM tools, Data to verify, the CRM/Accounts Audit, Sales targets, Set-up or Site & purchase.
+  // HR & Admin (their own details) stays. The server refuses the same pages (lib/roles.js salesDesk).
+  const salesDesk = () => !!me && ['presales', 'sales', 'sourcing'].includes(me.role);
+  {
+    const HIDE_GROUPS = ['CRM', 'CRM tools', 'Accounts', 'Site & purchase', 'Set-up'], HIDE_KEYS = ['targets'], KEEP = ['hr', 'home', 'training'];
+    let g = null;
+    for (const p of PAGES) {
+      if (p.group) { g = p.group; continue; }
+      const show = p.show, grp = g;
+      p.show = () => (salesDesk() && !KEEP.includes(p.key) && (HIDE_GROUPS.includes(grp) || HIDE_KEYS.includes(p.key)) ? false : show());
+    }
+  }
   const DETAIL = { pdrawings: 'pdrawings', slums: 'slums', pdocs: 'pdocs', land: 'land', approvals: 'approvals', opportunities: 'opportunities', feasibility: 'opportunities', report: 'reports', booking: 'flats', statement: 'flats', run: 'demands', pre: 'demands', bankauto: 'bankauto', project: 'home', team: 'team', accteam: 'accteam', cp: 'partners' };
   let projectList = null, proj = null;
   // projects with contractor's flats (Dream Aspire) get the Developer's / Contractor's bookings tiles; others stay as they were
@@ -684,7 +697,7 @@
   // Home → Marketing: the three marketing desks together (Rafi Sir, 27 Nov 2026)
   const marketingTiles = () => [
     can('marketing.view') && { title: 'Campaigns & leads', sub: 'Plan and budget, ads, portals, content calendar, social posts, website and leads to bookings', icon: 'megaphone', tone: '#C2185B', href: '#/marketing' },
-    anyOf('tm.view', 'tm.manage', 'tm.entry') && { title: 'Telemarketing', sub: 'Partner sign-ups and their client lists, telecallers, call sheets and results, costs', icon: 'handshake', tone: '#0E8C9B', href: '#/telemarketing' },
+    anyOf('tm.view', 'tm.manage', 'tm.entry', 'tm.sheets', 'tm.callers') && { title: 'Telemarketing', sub: 'Partner sign-ups and their client lists, telecallers, call sheets and results, costs', icon: 'handshake', tone: '#0E8C9B', href: '#/telemarketing' },
     can('marketing.view') && { title: 'AI Agent Team', sub: 'Signals, orchestrator, eight departments, post approvals and comment-to-DM leads', icon: 'megaphone', tone: '#D97706', href: '/agents' },
   ].filter(Boolean);
   async function mkthub() {

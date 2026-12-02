@@ -8,7 +8,8 @@ const db = require('../lib/db');
 const audit = require('../lib/audit');
 const T = require('../lib/targets');
 
-const sees = (u) => auth.has(u, 'reports.view') || auth.has(u, 'leads.all') || auth.has(u, 'inventory.view');
+// not the sales team (Rafi Sir, 2 Dec 2026), even the sales head with every lead
+const sees = (u) => !require('../lib/roles').salesDesk(u) && (auth.has(u, 'reports.view') || auth.has(u, 'leads.all') || auth.has(u, 'inventory.view'));
 const sets = (u) => auth.has(u, 'masters.edit') || ['management', 'head_crm'].includes(u.role);
 const year = (v) => { const y = intOr(v, T.thisFy()); if (y < 2015 || y > 2100) throw fail(400, 'Choose a year between 2015 and 2100.'); return y; };
 

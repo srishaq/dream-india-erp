@@ -135,6 +135,27 @@ module.exports = route({
       return res.json({ ok: true, id: r.id, partner: r.cp.name, cpId: r.cp.id, verified: r.verified, distance: r.distance, savedOffice: r.savedOffice, first: r.first, radius: RADIUS });
     }
 
+    // Rafi Sir, 2 Dec 2026: the sourcing managers add a new channel partner to the ERP without logging a visit.
+    // The firm joins the partner list (the same one bookings and brokerage use); the first visit later saves its office.
+    if (a === 'partner.add') {
+      const name = str(d.name, 160); if (!name) throw fail(400, 'Type the partner\'s firm name.');
+      const person = str(d.contactPerson, 120); if (!person) throw fail(400, 'Write the name of the person at the firm.');
+      const phone = String(d.phone || '').replace(/\D/g, '').slice(-10);
+      if (!/^[6-9]\d{9}$/.test(phone)) throw fail(400, 'Give a 10-digit mobile number.');
+      const email = str(d.email, 160) || null;
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw fail(400, 'That email does not look right.');
+      const key = keyOf(name);
+      const same = await db.one('select id, name, merged_into from channel_partners where name_key = $1', [key]);
+      if (same) throw fail(409, `${same.name} is already on the partner list.`);
+      const byPhone = await db.one("select name from channel_partners where merged_into is null and right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) = $1", [phone]);
+      if (byPhone) throw fail(409, `This mobile is already with ${byPhone.name}.`);
+      const r = await db.one(`insert into channel_partners (name, name_key, contact_person, designation, phone, email, rera_no, office_address, office_area, created_by, note)
+          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id, name`,
+        [name, key, person, str(d.designation, 60) || null, phone, email, str(d.reraNo, 40) || null, str(d.officeAddress, 300) || null, str(d.officeArea, 80) || null, u.id, `Added by ${u.name} (Sourcing)`]);
+      await audit.record(db.q, { user: u, action: 'cp-add', entity: 'channel-partner', entityId: r.id, after: { name, contactPerson: person, phone, email, reraNo: str(d.reraNo, 40) || null, officeArea: str(d.officeArea, 80) || null } });
+      return res.json({ ok: true, id: r.id, partner: r.name });
+    }
+
     if (a === 'office.reset') {
       if (!canAll(u)) throw fail(403, 'Only the sourcing manager resets a partner\'s office.');
       const cp = await db.one('select id, name, office_lat, office_lng from channel_partners where id = $1', [intOr(d.cpId)]); if (!cp) throw fail(404, 'That partner is not there.');

@@ -58,6 +58,8 @@
     const d = S.d;
     if (!S.main || !d.me.tabs.includes(S.main)) S.main = d.me.tabs[0];
     $('#add').textContent = S.main === 'sales' ? '+ Add a walk-in' : S.main === 'sourcing' ? '+ Log a visit' : '+ Add a lead';
+    // the GRE at the site enters a customer's site visit and passes them to the sales person who meets them (2 Dec 2026)
+    $('#walk').hidden = !(S.main === 'presales' && d.me.walkin);
     $('#q').placeholder = S.main === 'sourcing' ? 'Search partner or person' : 'Search name or number';
     if (S.main === 'sourcing') { top(); return window.Sourcing.draw(S, { $, $$, e, api, toast, when, nice, top }); }
     const T = tabs();
@@ -316,7 +318,7 @@
   function walkIn() {
     const me = S.d.me, sales = S.d.people.filter((p) => p.role === 'sales');
     const p = document.createElement('div'); p.className = 'panel';
-    p.innerHTML = `<div class="sheet"><div style="display:flex;justify-content:space-between"><h2>Add a walk-in</h2><button class="btn" data-close>Close</button></div>
+    p.innerHTML = `<div class="sheet"><div style="display:flex;justify-content:space-between"><h2>${me.sells ? 'Add a walk-in' : 'Site visit: customer at the site'}</h2><button class="btn" data-close>Close</button></div>
       <p style="color:var(--mut);font-size:13px;margin:6px 0 0">Someone who came to the site office. It goes straight into ${me.all ? 'the sales person\'s' : 'your'} pipeline with the site visit done.</p>
       <form id="wl"><div class="box"><div class="grid2">
         <div><label>Mobile</label><input name="phone" inputmode="tel" required></div><div><label>Name</label><input name="name" required></div>
@@ -326,7 +328,7 @@
         <div><label>Budget</label><input name="budget" placeholder="e.g. 1.5 – 2 Cr"></div>
         <div><label>Buying for</label><select name="purpose"><option value="">—</option>${PURPOSE.map((o) => `<option>${o}</option>`).join('')}</select></div>
         <div><label>Lives in (area)</label><input name="area"></div>
-        ${me.all ? `<div><label>Met by</label><select name="to">${sales.map((x) => `<option value="${x.id}">${e(x.name)}</option>`).join('')}<option value="${me.id}">Me</option></select></div>` : ''}
+        ${me.all ? `<div><label>${me.sells ? 'Met by' : 'Sales person who meets them'}</label><select name="to">${me.sells ? '' : '<option value="">Whoever\'s turn it is</option>'}${sales.map((x) => `<option value="${x.id}">${e(x.name)}</option>`).join('')}${me.sells ? `<option value="${me.id}">Me</option>` : ''}</select></div>` : ''}
         </div><div class="f"><label>What they want</label><textarea name="note" rows="2"></textarea></div><div class="err" id="werr"></div>
         <button class="btn pri" style="margin-top:10px;width:100%">Add the walk-in</button></div></form></div>`;
     document.body.appendChild(p);
@@ -369,6 +371,7 @@
   });
   $('#q').oninput = (ev) => { S.q = ev.target.value; draw(); };
   $('#add').onclick = () => (S.main === 'sales' ? walkIn() : S.main === 'sourcing' ? window.Sourcing.add() : addLead());
+  $('#walk').onclick = () => walkIn();
   const tb = location.search.match(/[?&]tab=(presales|sales|sourcing)/); if (tb) S.main = tb[1];
   const m = location.search.match(/[?&]project=(\d+)/); if (m) S.proj = m[1];
   const of = location.search.match(/[?&]offer=(\d+)/);

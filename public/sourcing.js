@@ -23,6 +23,7 @@
       ['cold', 'Not visited in 30 days', d.partners.filter((p) => !p.last_visit || daysAgo(p.last_visit) > 30).length],
     ];
     if (d.me.all) T.push(['team', 'Team', null], ['unver', 'Unverified', d.unverified.length], ['partners', 'Partners', null]);
+    T.push(['addcp', '+ Add a partner', null]); // a new channel partner, without a visit (Rafi Sir, 2 Dec 2026)
     return T;
   }
 
@@ -78,8 +79,29 @@
       html = `<p style="color:var(--mut);font-size:13px;margin:0 0 8px">Last 90 days: our visits, the leads each partner registered, their site visits and bookings.</p><div class="box" style="overflow-x:auto"><table class="src">
         <tr><td><b>Partner</b></td><td>Visits</td><td>Last visit</td><td>Leads</td><td>Site visits</td><td>Bookings</td></tr>
         ${rows.slice(0, 400).map((p) => `<tr><td>${H.e(p.name)}</td><td>${p.visits}</td><td>${p.last_visit ? daysAgo(p.last_visit) + ' d ago' : '—'}</td><td>${p.leads}</td><td>${p.site_visits}</td><td>${p.bookings}</td></tr>`).join('')}</table></div>`;
+    } else if (S.stab === 'addcp') {
+      html = `<form id="cpadd" class="box"><h3>Add a channel partner</h3>
+        <p style="color:var(--mut);font-size:13px;margin:0 0 8px">The firm joins the partner list for bookings and brokerage. Its office location is saved on your first visit.</p>
+        <div class="grid2">
+          <div><label>Firm name</label><input name="name" required maxlength="160"></div>
+          <div><label>Contact person</label><input name="contactPerson" required maxlength="120"></div>
+          <div><label>Mobile</label><input name="phone" inputmode="tel" required maxlength="14"></div>
+          <div><label>Designation</label><input name="designation" placeholder="Owner, partner, manager…" maxlength="60"></div>
+          <div><label>Email</label><input name="email" type="email" maxlength="160"></div>
+          <div><label>MahaRERA no.</label><input name="reraNo" maxlength="40"></div>
+          <div><label>Area</label><input name="officeArea" placeholder="e.g. Lokhandwala" maxlength="80"></div>
+          <div><label>Office address</label><input name="officeAddress" maxlength="300"></div>
+        </div>
+        <div class="err" id="cperr"></div><button class="btn pri" id="cpsave" style="margin-top:10px;width:100%">Add the partner</button></form>`;
     }
     h.$('#list').innerHTML = html;
+    const f = h.$('#cpadd');
+    if (f) f.onsubmit = async (ev) => {
+      ev.preventDefault(); const v = Object.fromEntries(new FormData(f)), err = h.$('#cperr'); err.textContent = '';
+      h.$('#cpsave').disabled = true;
+      try { const r = await call({ action: 'partner.add', ...v }); H.toast(`${r.partner} added to the partner list.`); S.stab = 'cold'; await reload(); }
+      catch (x) { err.textContent = x.message; h.$('#cpsave').disabled = false; }
+    };
   }
 
   function prow(p, right) {
