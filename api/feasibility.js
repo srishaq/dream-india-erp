@@ -69,7 +69,7 @@ module.exports = route({
       const by = x.updated_by || x.created_by ? await db.one('select name from users where id = $1', [x.updated_by || x.created_by]) : null;
       const opt = { id: x.id, name: x.name, inputs: x.inputs, updated_at: x.updated_at || x.created_at, by: by ? by.name : '' };
       if (req.query.pdf || req.query.report) {
-        const co = await db.one('select name from companies order by id limit 1').catch(() => null);
+        const co = (!p.site && p.id ? await db.one('select c.name from companies c join projects p on p.company_id = c.id where p.id = $1', [p.id]).catch(() => null) : null) || await db.one('select name from companies order by id limit 1').catch(() => null);
         const who = { name: co ? co.name : 'Dream India', logo: null };
         if (req.query.report) return res.json({ name: PRJ.fileName(p, x), data: PRJ.projectPdf(p, opt, R, rules, who).toString('base64') });
         return res.json({ name: REP.fileName(p, x, 'pdf'), data: REP.pdf(p, opt, R, rules, who).toString('base64') });
