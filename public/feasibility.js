@@ -3,6 +3,10 @@
 // (lib/feasibility.js). Mounted by app.js: window.Feasibility.render(ctx, projectId).
 (function () {
   let C = null, P = null, S = null, D = null, cur = null, inputs = {}, R = null, dirty = false, timer = null, pane = 'inputs';
+  let tab = 'area'; try { tab = sessionStorage.getItem('erp_feas_tab') || 'area'; } catch {}
+  // the four steps (Rafi Sir, 3 Dec 2026): what can be built and sold, what it costs, how it sells and is paid for, the cash flow
+  const TABS = [['area', 'Sale Area', 'What the plot can carry and sell'], ['cost', 'Costs & Profitability', 'What it costs and earns'], ['plan', 'Sales & Payment Plan', 'How it sells, quarter by quarter'], ['cash', 'Cash Flow', 'Money in and out, and the funds needed']];
+  const TAB_SECS = { area: ['land', 'slum', 'members', 'fsi', 'sales'], cost: ['build', 'rent', 'lump', 'ovr', 'assume', 'notes'] };
   const own = () => (S ? { site: S } : { project: P }), qs = () => (S ? 'site=' + S : 'project=' + P);
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -60,6 +64,27 @@
   .fz .fz-dirty{font-size:12.5px;font-weight:600;color:#8A5A10}
   .fz .empty{padding:28px;text-align:center;color:var(--ink-3)}
   .fz h2.sm{font-size:15px;margin:0 0 8px}
+  .fz .fz-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px;border-bottom:1px solid var(--line);padding-bottom:0}
+  .fz .fz-tabs button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--ink-2);padding:10px 14px 9px;display:grid;gap:1px;text-align:left;font-weight:700}
+  .fz .fz-tabs button small{font-weight:500;font-size:11.5px;color:var(--ink-3)}.fz .fz-tabs button.on{color:var(--brand);border-bottom-color:var(--brand)}
+  .fz .fz-tabs button .n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--line);color:var(--ink-2);font-size:11.5px;margin-right:6px}.fz .fz-tabs button.on .n{background:var(--brand);color:#fff}
+  .fz .fz-next{display:flex;justify-content:flex-end;margin:6px 0 0}
+  .fz .pl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}.fz .pl-grid label{font-size:11.5px;color:var(--ink-3);margin:0;display:grid;gap:2px}.fz .pl-grid input{text-align:right;margin:0;padding:6px 8px}
+  .fz .pl-grid small{font-size:10.5px;color:var(--ink-3);text-align:right}
+  .fz .pl-tot{font-weight:700}.fz .pl-tot.ok{color:var(--good)}.fz .pl-tot.bad{color:var(--bad)}
+  .fz .pl-pay{width:100%;border-collapse:collapse}.fz .pl-pay td{padding:3px 4px}.fz .pl-pay input,.fz .pl-pay select{margin:0;width:100%}.fz .pl-pay td.p{width:80px}.fz .pl-pay td.x{width:30px}
+  .fz .pl-st{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:6px 10px;align-items:center;font-size:13.5px}.fz .pl-st input{margin:0}.fz .pl-st em{font-style:normal;color:var(--ink-3);font-size:12px;display:block}
+  .fz .fz-chips{display:flex;gap:6px;flex-wrap:wrap}.fz .fz-chips button{font-size:12.5px;padding:5px 10px}
+  .fz .cf-k{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.fz .cf-k div{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .fz .cf-k b{display:block;font-size:22px;color:var(--brand)}.fz .cf-k b.bad{color:var(--bad)}.fz .cf-k span{font-size:12.5px;color:var(--ink-2);display:block}.fz .cf-k em{font-style:normal;font-size:12px;color:var(--ink-3)}
+  .fz .cf-chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}.fz .cf-chk div{border-radius:12px;padding:10px 14px;border:1px solid #A9DCCB;background:var(--good-tint);font-size:13px}.fz .cf-chk div.bad{border-color:#F1B7AE;background:var(--bad-tint)}
+  .fz .cf-chk b{display:block;font-size:14px}
+  .fz .cf-t{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}.fz .cf-t th,.fz .cf-t td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  .fz .cf-t th{position:sticky;top:0;background:#FAFBF9;font-size:11.5px;color:var(--ink-3);font-weight:600;white-space:normal;vertical-align:bottom}.fz .cf-t td:first-child,.fz .cf-t th:first-child{text-align:left;position:sticky;left:0;background:#fff}
+  .fz .cf-t tr.yr td{background:#EEF1F5;font-weight:700;text-align:left}.fz .cf-t tr.pre td:first-child{border-left:3px solid #E5C24A}.fz .cf-t td.neg{color:var(--bad)}.fz .cf-t td.pos{color:var(--good)}
+  .fz .cf-t tr.tot td{font-weight:700;border-top:2px solid var(--brand)}.fz .cf-t .mk{display:inline-block;font-size:10.5px;background:var(--brand-tint);color:var(--brand);border-radius:99px;padding:1px 7px;margin-left:4px;font-weight:600}
+  .fz .cf-wrap{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:12px;background:#fff}
+  .fz svg.cf-ch{width:100%;height:auto}.fz svg.cf-ch text{font-size:11px;fill:var(--ink-3)}
   `;
   // ---- the input fields ----
   // k: input key (assume.x / ovr.x for the standard figures and consultant's figures); u: unit; cr: entered in crore;
@@ -190,7 +215,8 @@
       <li>Fill the <span class="sw"></span><b>yellow boxes</b> step by step, top to bottom. Boxes marked <b class="fz-req">*</b> are needed for a result.</li>
       <li>Pick from the drop-downs what your architect advises (rehab area per home, loading). Tap any <b>?</b> to see what a word means.</li>
       <li>The result on the right updates as you type. Press <b>Save</b>, then <b>Download report (PDF)</b> to share it.</li></ol></div>`;
-    return how + SECS.filter(kindOk).map((s) => {
+    if (tab === 'plan') return planHtml();
+    return (tab === 'area' ? how : '') + SECS.filter(kindOk).filter((s) => (TAB_SECS[tab] || []).includes(s.id)).map((s) => {
       const fs = fieldsOf(s); fs.forEach((f) => (FMAP[f.k] = f));
       const mh = D.project.kind === 'sra' || /maharashtra/i.test(D.project.state || '');
       const asr = mh ? `<details class="fz-asr" ${inputs.asrLand ? "" : "open"}><summary>Where to find the ready reckoner (ASR) rates</summary><ol>
@@ -214,30 +240,139 @@
       if (opts.sens && j > 0) { const v = R.sens.grid[k][j - 1]; cls = (v >= R.target ? 'g' : v >= R.amber ? 'a' : 'r') + (R.sens.con[k] === 0 && R.sens.sale[j - 1] === 0 ? ' base' : ''); }
       return `<td class="${cls}">${esc(String(c).replace(/Rs\. /g, '₹'))}</td>`; }).join('')}${n > r.length ? '<td></td>'.repeat(n - r.length) : ''}</tr>`).join('')}</table>`;
   }
+  const kpis = (list) => `<div class="fz-k">${list.map(([v, l, t]) => `<div title="${esc(t)}"><b>${v}</b><span>${esc(l)}</span><span class="d">${esc(t)}</span></div>`).join('')}</div>`;
+  const T = (t, inner, sub) => `<div class="panel" style="margin:0;min-width:0"><h2 class="sm">${esc(t)}</h2>${sub ? `<p class="small muted" style="margin:0 0 8px">${sub}</p>` : ''}<div style="overflow-x:auto">${inner}</div></div>`;
+  function secs() { const S = {}; (R.sections || []).forEach((x) => { S[x.title] = x; S[x.title.split(' (')[0]] = x; }); return S; }
+  function callHtml() {
+    return `<div class="fz-call ${TONE[R.status]}"><b>${esc(R.verdict)}</b><span>${esc(R.why)}</span></div>${R.warn.map((w) => `<div class="fz-warn">${esc(w)}</div>`).join('')}`;
+  }
   function resultsHtml() {
     if (!R) return '<div class="panel muted">Working it out…</div>';
-    // by title, and also by the title's first words, so a renamed section never breaks the page
-    const S = {}; (R.sections || []).forEach((s) => { S[s.title] = s; S[s.title.split(' (')[0]] = s; });
-    const max = Math.max(1, ...R.cats.map((c) => c[1]));
-    const T = (t, inner) => `<div class="panel" style="margin:0;min-width:0"><h2 class="sm">${esc(t)}</h2><div style="overflow-x:auto">${inner}</div></div>`;
-    return `<div class="fz-call ${TONE[R.status]}"><b>${esc(R.verdict)}</b><span>${esc(R.why)}</span></div>
-      ${R.warn.map((w) => `<div class="fz-warn">${esc(w)}</div>`).join('')}
-      ${R.status === 'INCOMPLETE' ? '' : `<div class="fz-plain"><b>In plain words:</b> the project earns ${cr(R.revenue)} and costs ${cr(R.total)}, leaving ${cr(R.profit)} of profit, that is ₹${Math.round((R.margin || 0) * 100)} for every ₹100 spent.
-        ${R.breakeven ? ` Flats must sell at <b>₹${nf(R.breakeven)}</b> a sq ft (carpet) just to cover the cost, and at <b>₹${nf(R.minRate)}</b> to reach your ${pc(R.target)} target. You have entered ₹${nf(inputs.rateRes)}.` : ''}
-        You can sell about ${nf(R.saleable)} sq ft of carpet.</div>`}
-      <div class="fz-k">${[[cr(R.revenue), 'Revenue', 'All sales: flats, shops, parking and TDR'], [cr(R.total), 'Total cost', 'Everything you spend, including premiums and rent'], [cr(R.profit), 'Profit', 'Revenue minus total cost'], [pc(R.margin), 'Margin on cost', 'Profit ÷ total cost'], [R.irr == null ? '—' : pc(R.irr), 'IRR (yearly return)', 'The yearly return on the money put in'], [R.fsiAchieved.toFixed(2), 'FSI used (without fungible)', 'Built-up area counted ÷ plot area'],
-        [nf(R.saleable), 'Saleable carpet (sq ft)', 'The area you can sell'], ...(R.tdrGen ? [[nf(R.tdrGen * 10.7639), 'TDR generated (sq ft)', 'Building rights left over that you can sell']] : []), ...(R.tdrBuyArea ? [[nf(R.tdrBuyArea * 10.7639), 'TDR to buy (sq ft)', 'Building rights you must buy']] : []), [cr(R.peak), 'Peak funding', 'Most money out of pocket at one time']].map(([v, l, t]) => `<div title="${esc(t)}"><b>${v}</b><span>${esc(l)}</span><span class="d">${esc(t)}</span></div>`).join('')}</div>
+    const S = secs();
+    if (tab === 'area') return `${callHtml()}
+      ${kpis([[nf(R.saleable), 'Saleable carpet (sq ft)', 'The area you can sell'], [R.fsiAchieved.toFixed(2), 'FSI used (without fungible)', 'Built-up area counted ÷ plot area'],
+        ...(R.tdrGen ? [[nf(R.tdrGen * 10.7639), 'TDR generated (sq ft)', 'Building rights left over that you can sell']] : []), ...(R.tdrBuyArea ? [[nf(R.tdrBuyArea * 10.7639), 'TDR to buy (sq ft)', 'Building rights you must buy']] : []),
+        ...(R.freeFSIArea ? [[nf(R.freeFSIArea * 10.7639), 'Free FSI used (sq ft)', 'Road set-back benefit, construction TDR: not bought']] : []), [cr(R.revenue), 'Revenue', 'All sales: flats, shops, parking and TDR']])}
       ${T('Area statement: FSI and TDR', tableHtml(S['Area statement: FSI and TDR']))}
-      ${T('Where the money goes', `<div class="fz-bars">${R.cats.map(([l, v]) => `<div class="fz-bar"><span>${esc(l)}</span><u><i style="width:${Math.max(1, v / max * 100).toFixed(1)}%"></i></u><b>${cr(v)}</b></div>`).join('')}</div>`)}
       ${T('Revenue', tableHtml(S.Revenue))}
+      <div class="fz-next"><button type="button" data-goto="cost">Next: Costs & Profitability →</button></div>`;
+    if (tab === 'cost') {
+      const max = Math.max(1, ...R.cats.map((c) => c[1]));
+      return `${callHtml()}
+      ${R.status === 'INCOMPLETE' ? '' : `<div class="fz-plain"><b>In plain words:</b> the project earns ${cr(R.revenue)} and costs ${cr(R.total)}, leaving ${cr(R.profit)} of profit, that is ₹${Math.round((R.margin || 0) * 100)} for every ₹100 spent.
+        ${R.breakeven ? ` Flats must sell at <b>₹${nf(R.breakeven)}</b> a sq ft (carpet) just to cover the cost, and at <b>₹${nf(R.minRate)}</b> to reach your ${pc(R.target)} target. You have entered ₹${nf(inputs.rateRes)}.` : ''}</div>`}
+      ${kpis([[cr(R.revenue), 'Revenue', 'All sales'], [cr(R.total), 'Total cost', 'Everything you spend, including premiums, rent and interest'], [cr(R.profit), 'Profit', 'Revenue minus total cost'], [pc(R.margin), 'Margin on cost', 'Profit ÷ total cost'],
+        [pc(R.marginRev), 'Margin on sales', 'Profit ÷ revenue'], [R.irr == null ? '—' : pc(R.irr), 'IRR (yearly return)', 'The yearly return on the money put in'], [cr(R.peak), 'Fund requirement', 'Most money out of pocket at one time'], ['₹' + nf(R.costPsf), 'Cost per sq ft sold', 'Total cost ÷ saleable carpet']])}
+      ${T('Where the money goes', `<div class="fz-bars">${R.cats.map(([l, v]) => `<div class="fz-bar"><span>${esc(l)}</span><u><i style="width:${Math.max(1, v / max * 100).toFixed(1)}%"></i></u><b>${cr(v)}</b></div>`).join('')}</div>`)}
       ${T('Costs', tableHtml(S.Costs))}
       ${T('Rates to watch', tableHtml(S['Rates to watch']))}
-      ${T('What if: margin on cost', `<p class="small muted" style="margin:0 0 8px">Sale rate across, construction cost down. Green meets the ${pc(R.target)} target; amber is above ${pc(R.amber)}.</p>${tableHtml(S['What if: margin on cost'], { sens: 1 })}`)}
-      ${T('Cash flow by year', `<p class="small muted" style="margin:0 0 8px">Over the ${R.years || 4}-year project duration: land, premiums and rehab first, the sale building and sales later.</p>${tableHtml(S['Cash flow by year'])}`)}`;
+      ${T('What if: margin on cost', tableHtml(S['What if: margin on cost'], { sens: 1 }), `Sale rate across, construction cost down. Green meets the ${pc(R.target)} target; amber is above ${pc(R.amber)}.`)}
+      <div class="fz-next"><button type="button" data-goto="plan">Next: Sales & Payment Plan →</button></div>`;
+    }
+    if (tab === 'plan') return planResults();
+    return '';
+  }
+  // ---- sales and payment plan ----
+  const PL = () => inputs.plan;
+  const stageList = () => [...D.planMeta.stages, ...D.planMeta.sra];
+  const ymAdd = (ym, k) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + k, 1)); return d.toISOString().slice(0, 7); };
+  const ymDiff = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + (m2 - m1); };
+  const stageM = (k) => { const m = (PL().m || {})[k]; return m != null ? m : (R && R.cfq ? R.cfq.stages[k] : D.planDefaults.m[k]); };
+  const tot = (a) => a.reduce((x, v) => x + (+v || 0), 0);
+  const totCls = (v) => (Math.abs(v - 100) < 0.05 ? 'ok' : 'bad');
+  function planHtml() {
+    if (!PL()) return `<div class="panel"><h2 class="sm">Plan how the project sells and gets paid</h2>
+      <p class="muted" style="margin:0 0 10px">Tell the ERP when you launch, how much you expect to sell each quarter, and your payment plan. It works out when the money really comes in, and with every cost on its own date it gives the cash flow by quarter and the funds you will need, from day one.</p>
+      ${D.canEdit ? '<button type="button" id="plStart">Start with our standard plan</button>' : '<p class="muted">No plan entered for this option.</p>'}</div>`;
+    const p = PL(), comm = R && R.saleableComm > 0;
+    const qGrid = (key, arr) => `<div class="pl-grid">${arr.map((v, k) => `<label>Q${k + 1}<input data-plq="${key}" data-i="${k}" inputmode="decimal" value="${+(+v).toFixed(2)}"><small>${R ? nf((key === 'comm' ? R.saleableComm : R.saleableRes) * v / 100) + ' sq ft' : ''}</small></label>`).join('')}</div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><span class="pl-tot ${totCls(tot(arr))}">Total ${+tot(arr).toFixed(1)}%${Math.abs(tot(arr) - 100) < 0.05 ? ' ✓' : ' (should be 100%)'}</span>
+      <span class="fz-chips"><button type="button" class="ghost" data-plfill="${key}:even8">Even over 8 quarters</button><button type="button" class="ghost" data-plfill="${key}:even12">Even over 12</button><button type="button" class="ghost" data-plfill="${key}:launch">Strong launch, then steady</button><button type="button" class="ghost" data-plq-add="${key}">+ quarter</button>${arr.length > 1 ? `<button type="button" class="ghost" data-plq-del="${key}">− quarter</button>` : ''}</span></div>`;
+    const st = stageList().map(([k, l]) => `<span>${esc(l)}<em>month ${stageM(k)} from the start</em></span><input type="month" data-plst="${k}" value="${ymAdd(p.start, stageM(k))}">`).join('');
+    const pay = `<table class="pl-pay"><tr><th style="text-align:left">Step</th><th>%</th><th style="text-align:left">Falls due</th><th></th></tr>${p.pay.map((x, k) => `<tr><td><input data-plp="${k}" data-f="n" value="${esc(x.n)}" maxlength="60"></td><td class="p"><input data-plp="${k}" data-f="p" inputmode="decimal" value="${+(+x.p).toFixed(2)}"></td>
+      <td><select data-plp="${k}" data-f="at">${D.planMeta.at.map(([a, l]) => `<option value="${a}" ${x.at === a ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td><td class="x"><button type="button" class="ghost small" data-plp-del="${k}" title="Remove">×</button></td></tr>`).join('')}</table>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><span class="pl-tot ${totCls(tot(p.pay.map((x) => x.p)))}">Total ${+tot(p.pay.map((x) => x.p)).toFixed(1)}%</span>
+      <span class="fz-chips"><button type="button" class="ghost" data-plp-add="1">+ step</button><button type="button" class="ghost" data-plpay="clp">Construction-linked (standard)</button><button type="button" class="ghost" data-plpay="2080">20 : 80</button><button type="button" class="ghost" data-plpay="1090">10 : 90</button></span></div>`;
+    const premL = ['Pre-IOD', 'IOD', 'CC', 'Plinth (further CC)', 'OC'];
+    return `<details class="fz-sec" open><summary><span class="l"><span class="n">1</span><span class="st">Timeline<em>When the project starts, gets its approvals, launches and is handed over</em></span></span></summary><div class="fz-f">
+        <div class="w"><label for="plStart0">Project start <i>land bought, or society / slum consent signed</i></label><input type="month" id="plStart0" value="${esc(p.start)}"></div>
+        <div class="w pl-st">${st}</div><div class="fz-note">Costs start at the project start (land, permissions, rent). Sales start at launch: quarters before it show as P1, P2…, the launch quarter is Q1.</div></div></details>
+      <details class="fz-sec" open><summary><span class="l"><span class="n">2</span><span class="st">Sales plan<em>How much of the saleable area you expect to sell in each quarter from launch</em></span></span></summary><div class="fz-f">
+        <div class="w"><label>Flats${R ? ` <i>${nf(R.saleableRes)} sq ft carpet at ₹${nf(inputs.rateRes)} today</i>` : ''}</label>${qGrid('res', p.res)}</div>
+        ${comm ? `<div class="w"><label><input type="checkbox" id="plCommSame" style="width:auto;margin-right:6px" ${p.comm ? '' : 'checked'}>Shops sell on the same plan as the flats</label>${p.comm ? `<label>Shops <i>${nf(R.saleableComm)} sq ft</i></label>${qGrid('comm', p.comm)}` : ''}</div>` : ''}
+        <div><label for="plEsc">Price rise <i>% a year</i></label><input id="plEsc" inputmode="decimal" value="${+(p.esc * 100).toFixed(2)}"><div class="fz-hint">Each quarter sells at the rate of that quarter</div></div>
+        <div><label for="plMkt">Marketing spent around launch <i>% of the marketing budget</i></label><input id="plMkt" inputmode="decimal" value="${+(p.mktLaunch * 100).toFixed(1)}"><div class="fz-hint">The rest is spent with each sale (brokerage)</div></div></div></details>
+      <details class="fz-sec" open><summary><span class="l"><span class="n">3</span><span class="st">Payment plan<em>What the buyer pays at each stage</em></span></span></summary><div class="fz-f"><div class="w">${pay}<div class="fz-hint">A flat sold after a stage is reached pays that stage's share at once.</div></div></div></details>
+      <details class="fz-sec"><summary><span class="l"><span class="st">When the premiums are paid<em>% of the premiums and charges at each approval</em></span></span><small>Optional</small></summary><div class="fz-f">
+        ${premL.map((l, k) => `<div><label>${l} <i>%</i></label><input data-plprem="${k}" inputmode="decimal" value="${+(+p.prem[k]).toFixed(2)}"></div>`).join('')}
+        <div class="w pl-tot ${totCls(tot(p.prem))}">Total ${+tot(p.prem).toFixed(1)}%</div></div></details>`;
+  }
+  function chart(rows, series, h = 190) {
+    // grouped bars per quarter, with an optional line (running total); values in ₹
+    const W = Math.max(900, rows.length * 52), L = 52, B = 26, top = 10, vals = rows.flatMap((r) => series.map((x) => x.f(r)));
+    const mx = Math.max(1, ...vals.map(Math.abs)), mn = Math.min(0, ...vals);
+    const y = (v) => top + (mx - v) / (mx - mn || 1) * (h - top - B), bw = (W - L - 8) / rows.length;
+    let g = '';
+    for (const t of [mx, (mx + mn) / 2, mn]) g += `<line x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="#E4E7EB"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${(t / 1e7).toFixed(0)} Cr</text>`;
+    rows.forEach((r, k) => {
+      const x0 = L + k * bw;
+      series.filter((x) => !x.line).forEach((x, j, arr) => { const v = x.f(r), w = (bw - 6) / arr.length; g += `<rect x="${x0 + 3 + j * w}" y="${Math.min(y(v), y(0))}" width="${Math.max(1, w - 1)}" height="${Math.abs(y(v) - y(0))}" fill="${x.c}" rx="2"><title>${esc(r.label)} · ${esc(x.n)}: ${cr(v)}</title></rect>`; });
+      if (k % Math.ceil(rows.length / 16) === 0) g += `<text x="${x0 + bw / 2}" y="${h - 8}" text-anchor="middle">${esc(r.label)}</text>`;
+    });
+    series.filter((x) => x.line).forEach((x) => { g += `<polyline fill="none" stroke="${x.c}" stroke-width="2" points="${rows.map((r, k) => `${L + k * bw + bw / 2},${y(x.f(r))}`).join(' ')}"/>`; });
+    g += `<line x1="${L}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#9AA3AE"/>`;
+    return `<div style="overflow-x:auto"><svg class="cf-ch" viewBox="0 0 ${W} ${h}" style="min-width:${Math.min(W, 700)}px;max-height:${h + 40}px">${g}</svg></div><div class="small muted">${series.map((x) => `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px"><i style="width:12px;height:${x.line ? 3 : 10}px;background:${x.c};display:inline-block;border-radius:2px"></i>${esc(x.n)}</span>`).join('')}</div>`;
+  }
+  function planResults() {
+    if (!PL()) return `<div class="fz-plain">Once you start a plan, this side shows what sells each quarter, the price, and when the money comes in.</div>`;
+    if (!R || !R.cfq) return '<div class="panel muted">Working it out…</div>';
+    const q = R.cfq, sales = q.quarters.filter((x) => !x.pre || x.booked);
+    const rows = q.quarters.filter((x) => x.booked || x.inflow);
+    return `${q.notes.map((w) => `<div class="fz-plain">${esc(w)}</div>`).join('')}
+      ${kpis([[cr(q.revSales), 'Sales value', `Flats, shops and parking, with the price rise of ${pc(R.plan.esc)} a year`], [cr(R.priceRise), 'From the price rise', 'Sales value above today\'s prices'], [q.launchLabel, 'Launch', 'Sales start'], [cr(q.peak), 'Fund requirement', q.peakLabel || '']])}
+      ${T('Sold and collected by quarter', chart(rows, [{ n: 'Sold (booked)', c: '#7A5CA8', f: (r) => r.booked }, { n: 'Collected', c: '#2F8F9A', f: (r) => r.inflow }]), 'What is booked each quarter, and the cash that comes in as the building reaches each stage of the payment plan.')}
+      ${T('By quarter', `<table class="fz-t"><tr><th>Quarter</th><th>Sold</th><th>Booked</th><th>Collected</th></tr>${rows.map((r) => { const k = r.label.startsWith('Q') ? +r.label.slice(1) - 1 : -1; const pctv = k >= 0 ? (R.plan.res[k] || 0) : 0; return `<tr><td>${esc(r.label)} <span class="muted">${esc(r.from)}–${esc(r.to)}</span></td><td>${pctv ? +pctv.toFixed(1) + '%' : '—'}</td><td>${r.booked ? cr(r.booked) : '—'}</td><td>${cr(r.inflow)}</td></tr>`; }).join('')}
+        <tr class="tot"><td>Sales in all</td><td>${+tot(R.plan.res).toFixed(1)}%</td><td>${cr(q.revSales)}</td><td>${cr(q.inflowTotal)}</td></tr></table>`)}
+      <div class="fz-next"><button type="button" data-goto="cash">Next: Cash Flow →</button></div>`;
+  }
+  // ---- the cash flow ----
+  function cashHtml() {
+    if (!PL()) return `<div class="panel"><h2 class="sm">The cash flow needs the sales and payment plan</h2><p class="muted" style="margin:0 0 10px">Until then the ERP spreads the money over the project years only (below). With a plan, every cost falls on its own date from day one, and sales come in on your payment plan.</p><button type="button" data-goto="plan">Go to Sales & Payment Plan</button></div>
+      ${R ? T('Cash flow by year', tableHtml(secs()['Cash flow by year'])) : ''}`;
+    if (!R || !R.cfq) return '<div class="panel muted">Working it out…</div>';
+    const q = R.cfq, sum = (f) => q.quarters.reduce((x, r) => x + f(r), 0);
+    const costIn = q.outflowTotal + q.interest, chkCost = Math.abs(costIn - R.total) < 1e5, chkRev = Math.abs(q.inflowTotal - R.revenue) < 1e5, chkSold = Math.abs(q.sold.res - 100) < 0.5;
+    const be = (() => { let k = -1; q.quarters.forEach((r, j) => { if (r.cum < 0) k = j; }); const r = q.quarters[k + 1]; return r ? `${r.label} (${r.from}–${r.to})` : 'Never in this plan'; })();
+    const cols = [['inflow', 'Collected'], ['land', 'Land'], ['prem', 'Premiums & approvals'], ...(R.rehabRel ? [['rent', R.kind === 'new' ? 'Society & other' : 'Rent, shifting, corpus']] : []), ...(R.cRehab ? [['rcon', 'Rehab building']] : []), ['scon', 'Sale building'], ['prof', 'Architects & consultants'], ['mkt', 'Marketing & brokerage'], ['oh', 'Overheads & contingency'], ['interest', 'Interest']];
+    const val = (r, k) => (k === 'inflow' ? r.inflow : k === 'interest' ? -r.interest : k === 'oh' ? -(r.out.oh + r.out.cont) : -r.out[k]);
+    const cell = (v) => `<td class="${v < -1 ? 'neg' : v > 1 ? 'pos' : ''}">${Math.abs(v) < 1 ? '—' : nf(v / 1e5, 1)}</td>`;
+    let body = '', fy = '';
+    for (const r of q.quarters) {
+      const [mon, yr] = r.from.split(' '), mi = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(mon), fyS = mi >= 3 ? +yr : +yr - 1, f = `FY ${fyS}-${String(fyS + 1).slice(2)}`;
+      if (f !== fy) { fy = f; body += `<tr class="yr"><td colspan="${cols.length + 3}">${f}</td></tr>`; }
+      body += `<tr class="${r.pre ? 'pre' : ''}"><td><b>${esc(r.label)}</b> <span class="muted">${esc(r.from.slice(0, 3))}–${esc(r.to)}</span>${r.marks.map((x) => `<span class="mk">${esc(x)}</span>`).join('')}</td>${cols.map(([k]) => cell(val(r, k))).join('')}${cell(r.net)}${cell(r.cum)}</tr>`;
+    }
+    body += `<tr class="tot"><td>In all</td>${cols.map(([k]) => cell(sum((r) => val(r, k)))).join('')}${cell(sum((r) => r.net))}<td></td></tr>`;
+    return `${q.notes.map((w) => `<div class="fz-plain">${esc(w)}</div>`).join('')}
+      <div class="cf-k">
+        <div><b class="bad">${cr(q.peak)}</b><span>Fund requirement</span><em>The lowest point of the running total, with interest: ${esc(q.peakLabel || '—')}</em></div>
+        <div><b>${cr(q.preSpend)}</b><span>Spent before launch</span><em>Land, approvals${R.rehabRel ? ', rent' : ''} and work before sales start</em></div>
+        <div><b>${cr(q.interest)}</b><span>Interest</span><em>At ${pc(ruleVal('debtRate'))} a year on the money out of pocket, month by month</em></div>
+        <div><b>${esc(be)}</b><span>Cash breaks even</span><em>From here the running total stays above zero</em></div>
+        <div><b>${R.irr == null ? '—' : pc(R.irr)}</b><span>IRR</span><em>Yearly return on the money put in, from the monthly cash flow</em></div>
+        <div><b>${cr(R.profit)}</b><span>Profit after interest</span><em>${pc(R.margin)} on cost · ${pc(R.marginRev)} on sales</em></div>
+        <div><b>${q.maxQuarter ? cr(q.maxQuarter.spend) : '—'}</b><span>Biggest quarter's spend</span><em>${q.maxQuarter ? esc(q.maxQuarter.label + ' (' + q.maxQuarter.from + '–' + q.maxQuarter.to + ')') : ''}</em></div>
+        <div><b>${Math.ceil(q.months.length / 3)} quarters</b><span>Project length</span><em>${esc(q.quarters[0].from)} to ${esc(q.quarters[q.quarters.length - 1].to)}</em></div></div>
+      <div class="cf-chk"><div class="${chkCost ? '' : 'bad'}"><b>${chkCost ? '✓' : '✗'} Costs in the cash flow</b>Every cost head: ${cr(R.total)}. In the cash flow: ${cr(costIn)}.</div>
+        <div class="${chkRev ? '' : 'bad'}"><b>${chkRev ? '✓' : '✗'} Sales collected</b>Revenue ${cr(R.revenue)}. Collected in the cash flow: ${cr(q.inflowTotal)}.</div>
+        <div class="${chkSold ? '' : 'bad'}"><b>${chkSold ? '✓' : '✗'} Everything sold</b>The sales plan sells ${+q.sold.res.toFixed(1)}% of the flats.</div></div>
+      ${T('Money in, money out and the running total', chart(q.quarters, [{ n: 'Collected', c: '#2F8F9A', f: (r) => r.inflow }, { n: 'Spent (with interest)', c: '#C8372D', f: (r) => -(r.spend + r.interest) }, { n: 'Running total', c: '#2A2370', line: 1, f: (r) => r.cum }], 220))}
+      <div class="panel" style="margin:0"><h2 class="sm">Cash flow by quarter <span class="muted" style="font-weight:500">₹ lakh · P = before launch · Q = from launch</span></h2>
+        <div class="cf-wrap"><table class="cf-t"><thead><tr><th>Quarter</th>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>Net</th><th>Running total</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
   function estPh(f) { const v = estOf(f.est); return v ? 'about ' + (f.cr ? (v / 1e7).toFixed(2) : nf(v, 1)) : v === 0 ? '0' : 'worked out'; }
   function safeResults() {
-    try { return resultsHtml(); } catch (e) { return '<div class="err">The result could not be shown. Press Cmd+Shift+R (Ctrl+F5 on Windows) to load the latest version of the ERP.</div>'; }
+    try { return tab === 'cash' ? cashHtml() : resultsHtml(); } catch (e) { return '<div class="err">The result could not be shown. Press Cmd+Shift+R (Ctrl+F5 on Windows) to load the latest version of the ERP.</div>'; }
   }
   function paintResults() {
     const el = $('#fzRes');
@@ -278,16 +413,17 @@
         ${D.canEdit && cur.id ? '<button type="button" class="ghost" id="fzCopy">Copy</button><button type="button" class="ghost danger" id="fzDel">Remove</button>' : ''}
         <span class="fz-dirty" id="fzDirty" ${dirty ? '' : 'hidden'}>Not saved yet</span>
       </div>
-      <div class="fz-seg"><button type="button" data-pane="inputs" class="${pane === 'inputs' ? 'on' : ''}">Figures</button><button type="button" data-pane="results" class="${pane === 'results' ? 'on' : ''}">Results</button></div>
-      <div class="fz-split" data-pane="${pane}"><div class="fz-in" id="fzIn">${inputsHtml()}</div><div class="fz-res" id="fzRes">${safeResults()}</div></div></div>`;
+      <div class="fz-tabs" role="tablist">${TABS.map(([k, l, d], j) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}"><span><span class="n">${j + 1}</span>${esc(l)}</span><small>${esc(d)}</small></button>`).join('')}</div>
+      ${tab === 'cash' ? `<div id="fzRes" class="fz-cash" style="display:grid;gap:14px;grid-template-columns:minmax(0,1fr)">${safeResults()}</div><div id="fzIn" hidden></div>` : `<div class="fz-seg"><button type="button" data-pane="inputs" class="${pane === 'inputs' ? 'on' : ''}">Figures</button><button type="button" data-pane="results" class="${pane === 'results' ? 'on' : ''}">Results</button></div>
+      <div class="fz-split" data-pane="${pane}"><div class="fz-in" id="fzIn">${inputsHtml()}</div><div class="fz-res" id="fzRes">${safeResults()}</div></div>`}</div>`;
     wireTop(); wire();
   }
   function wireTop() {
     $$('[data-opt]').forEach((b) => (b.onclick = async () => { if (dirty && !(await zConfirm('This option has changes that are not saved. Leave them?'))) return; await open(+b.dataset.opt); }));
     const nw = async () => {
       if (dirty && !(await zConfirm('This option has changes that are not saved. Leave them?'))) return;
-      cur = { id: null, name: `Option ${String.fromCharCode(65 + Math.min(25, D.list.length))}` }; inputs = {}; dirty = true; R = null;
-      try { const f = await C.api(`/api/feasibility?${qs()}&from=project`); inputs = { ...f.inputs }; if (f.said.length) C.toast((S ? 'Carried over: ' : 'Filled from this project: ') + f.said.join('; ') + '.'); } catch {}
+      cur = { id: null, name: `Option ${String.fromCharCode(65 + Math.min(25, D.list.length))}` }; inputs = { plan: JSON.parse(JSON.stringify(D.planDefaults)) }; dirty = true; R = null;
+      try { const f = await C.api(`/api/feasibility?${qs()}&from=project`); inputs = { ...f.inputs, plan: inputs.plan }; if (f.said.length) C.toast((S ? 'Carried over: ' : 'Filled from this project: ') + f.said.join('; ') + '.'); } catch {}
       paint(); calc();
     };
     if ($('#fzNew')) $('#fzNew').onclick = nw;
@@ -298,6 +434,46 @@
       try { await C.api('/api/feasibility', { action: 'site-delete', id: S }); dirty = false; location.hash = '#/opportunities'; } catch (e) { C.toast(e.message); }
     };
     if ($('#fzNew2')) $('#fzNew2').onclick = nw;
+  }
+  function wirePlan() {
+    const box = $('#fzIn'); if (!box) return;
+    const rp = () => { const y = window.scrollY; box.innerHTML = inputsHtml(); window.scrollTo(0, y); };
+    const even = (k) => { const v = Math.floor(10000 / k) / 100, a = new Array(k).fill(v); a[k - 1] = +(100 - v * (k - 1)).toFixed(2); return a; };
+    const fills = { even8: () => even(8), even12: () => even(12), launch: () => [20, 12, 10, 8, 8, 7, 7, 6, 6, 6, 5, 5] };
+    const pays = { clp: () => JSON.parse(JSON.stringify(D.planDefaults.pay)), 2080: () => [{ n: 'Booking', p: 10, at: 'booking' }, { n: 'Agreement', p: 10, at: 'agreement' }, { n: 'Possession', p: 80, at: 'oc' }], 1090: () => [{ n: 'Booking', p: 10, at: 'booking' }, { n: 'Possession', p: 90, at: 'oc' }] };
+    const nv = (v) => { const x = parseFloat(String(v).replace(/[,%\s]/g, '')); return isFinite(x) ? x : 0; };
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !D.canEdit) return;
+      const p = PL();
+      if (b.id === 'plStart') { inputs.plan = JSON.parse(JSON.stringify(D.planDefaults)); rp(); later(); return; }
+      if (!p) return;
+      if (b.dataset.plfill) { const [k, f] = b.dataset.plfill.split(':'); p[k] = fills[f](); }
+      else if (b.dataset.plqAdd) p[b.dataset.plqAdd].push(0);
+      else if (b.dataset.plqDel) p[b.dataset.plqDel].pop();
+      else if (b.dataset.plpDel != null) p.pay.splice(+b.dataset.plpDel, 1);
+      else if (b.dataset.plpAdd) p.pay.push({ n: 'Step', p: 0, at: 'oc' });
+      else if (b.dataset.plpay) p.pay = pays[b.dataset.plpay]();
+      else return;
+      rp(); later();
+    });
+    box.addEventListener('input', (e) => {
+      const el = e.target, p = PL(); if (!p || !D.canEdit) return;
+      if (el.dataset.plq) p[el.dataset.plq][+el.dataset.i] = nv(el.value);
+      else if (el.dataset.plp != null) { const x = p.pay[+el.dataset.plp]; if (el.dataset.f === 'p') x.p = nv(el.value); else if (el.dataset.f === 'n') x.n = el.value; else x.at = el.value; }
+      else if (el.dataset.plprem != null) p.prem[+el.dataset.plprem] = nv(el.value);
+      else if (el.id === 'plEsc') p.esc = nv(el.value) / 100;
+      else if (el.id === 'plMkt') p.mktLaunch = Math.min(1, nv(el.value) / 100);
+      else return;
+      later();
+    });
+    box.addEventListener('change', (e) => {
+      const el = e.target, p = PL(); if (!p || !D.canEdit) return;
+      if (el.id === 'plStart0' && /^\d{4}-\d{2}$/.test(el.value)) p.start = el.value;
+      else if (el.dataset.plst && /^\d{4}-\d{2}$/.test(el.value)) { p.m = { ...(p.m || {}) }; p.m[el.dataset.plst] = Math.max(0, ymDiff(p.start, el.value)); }
+      else if (el.id === 'plCommSame') { if (el.checked) delete p.comm; else p.comm = [...p.res]; }
+      else if (!(el.dataset.plq || el.dataset.plp != null || el.dataset.plprem != null)) return;
+      rp(); later();
+    });
   }
   function wire() {
     const box = $('#fzIn');
@@ -310,6 +486,10 @@
       later();
     });
     box.addEventListener('change', (e) => { if (['road', 'scheme'].includes(e.target.dataset.k)) { const keep = $$('details.fz-sec', box).map((d) => d.open); $('#fzIn').innerHTML = inputsHtml(); $$('details.fz-sec', box).forEach((d, k) => (d.open = keep[k])); } });
+    const goTab = (k) => { tab = k; try { sessionStorage.setItem('erp_feas_tab', k); } catch {} pane = 'inputs'; paint(); window.scrollTo(0, Math.max(0, ($('.fz-tabs') || document.body).getBoundingClientRect().top + window.scrollY - 80)); };
+    $$('[data-tab]').forEach((b) => (b.onclick = () => goTab(b.dataset.tab)));
+    $('.fz').addEventListener('click', (e) => { const g = e.target.closest('[data-goto]'); if (g) goTab(g.dataset.goto); });
+    wirePlan();
     $$('.fz-seg button').forEach((b) => (b.onclick = () => { pane = b.dataset.pane; $$('.fz-seg button').forEach((x) => x.classList.toggle('on', x === b)); $('.fz-split').dataset.pane = pane; }));
     const nm = $('#fzName'); if (nm) nm.oninput = () => { cur.name = nm.value; dirty = true; $('#fzDirty').hidden = false; };
     if ($('#fzSave')) $('#fzSave').onclick = save;

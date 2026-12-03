@@ -17,6 +17,7 @@ const db = require('../lib/db');
 const audit = require('../lib/audit');
 const F = require('../lib/feasibility');
 const REP = require('../lib/feasibility-report');
+const CF = require('../lib/feasibility-cashflow');
 
 // Dream India ERP (from Zuri, 27 Nov 2026): Management and the Admin
 const STATES = ['Maharashtra', 'Telangana', 'Andhra Pradesh', 'Karnataka', 'Gujarat', 'Goa', 'Tamil Nadu', 'Kerala', 'Delhi', 'Uttar Pradesh', 'Madhya Pradesh', 'Rajasthan', 'West Bengal', 'Haryana', 'Punjab'];
@@ -45,7 +46,8 @@ const canEdit = (u) => auth.has(u, 'masters.edit') || auth.has(u, 'mgmt.view');
 const pub = (p) => ({ id: p.id, name: p.name, code: p.code, kind: p.kind, state: p.state, site: !!p.site, city: p.city || null, project_id: p.project_id || null });
 async function out(res, u, p, extra = {}) {
   const { rules, list } = await F.list(p);
-  return res.json({ project: pub(p), rules, prem: F.forKind(p.kind).map(([k, l]) => [k, l]), list, canEdit: canEdit(u), canRules: auth.has(u, 'masters.edit'), canConvert: auth.has(u, 'masters.edit'), ...extra });
+  return res.json({ project: pub(p), rules, prem: F.forKind(p.kind).map(([k, l]) => [k, l]), list, canEdit: canEdit(u), canRules: auth.has(u, 'masters.edit'), canConvert: auth.has(u, 'masters.edit'),
+    planDefaults: CF.defaults(p.kind, 4), planMeta: { stages: CF.STAGES, sra: p.kind === 'new' ? [] : CF.SRA_STAGES, at: CF.AT }, ...extra });
 }
 const result = (p, inputs, rules) => {
   const R = F.compute(p.kind, inputs, rules); Object.assign(R, { verdict: F.VERDICT[R.status], why: F.why(R) });

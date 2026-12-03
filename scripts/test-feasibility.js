@@ -216,6 +216,23 @@ const near = (a, b, tol = 0.5) => assert.ok(Math.abs(a - b) <= tol, `${a} is not
     const au = await api('/api/audit?entity=feas_site'); assert.ok(['create', 'convert', 'delete'].every((a) => au.rows.some((x) => x.action === a)));
   });
 
+  await step('the quarterly cash flow: costs from day one, sales from launch on the payment plan, and it ties out to cost and revenue', async () => {
+    const CF = require('../lib/feasibility-cashflow');
+    for (const kind of ['sra', 'redevelopment', 'new']) {
+      const inp = JSON.parse(JSON.stringify(F.SAMPLE[kind][0][1])); inp.plan = CF.defaults(kind, 4, '2026-12');
+      const R = F.compute(kind, F.cleanInputs(inp), { assume: {}, roads: F.MH_ROADS, road: '12to18' });
+      const q = R.cfq;
+      assert.ok(Math.abs(q.inflowTotal - R.revenue) < 1, kind + ': collected = revenue');
+      assert.ok(Math.abs(q.outflowTotal + q.interest - R.total) < 1, kind + ': spent + interest = total cost');
+      assert.ok(Math.abs(q.months.reduce((x, m) => x + m.net, 0) - R.profit) < 1, kind + ': the net is the profit');
+      assert.equal(q.quarters[0].from, 'Dec 2026'); assert.equal(q.quarters[1].from, 'Jan 2027', 'quarters follow the calendar');
+      assert.ok(q.quarters.some((x) => x.pre) && q.quarters.find((x) => x.label === 'Q1'), 'pre-launch P quarters, then Q1');
+      assert.ok(q.quarters.filter((x) => x.pre).every((x) => !x.booked), 'nothing sells before launch');
+      assert.ok(q.quarters[0].out.land >= (R.prem.land || 0) - 1, 'land at the start');
+      assert.ok(R.peak > 0 && q.peakLabel, 'a fund requirement with its quarter');
+      if (kind === 'sra') assert.ok(q.quarters.filter((x) => x.pre).reduce((x, r) => x + r.out.rent, 0) > 0, 'rent before launch');
+    }
+  });
   console.log(`Feasibility: ${n} checks passed.`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
