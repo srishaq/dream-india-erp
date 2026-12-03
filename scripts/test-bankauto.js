@@ -308,6 +308,18 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(bankFor('Dream Aspire HDFC 100%.xlsx'), null);
     assert.equal(bankFor('Yes Bank RERA 700 Ac.xlsx').key, 'rera700');
   });
+  await step('a withdrawal equal to the closing balance (the balance typed in the wrong column) is not added as a payment', async () => {
+    const gst = makeXlsx('GST STATEMENT', [['Date', 'Narration', 'Chq./Ref.No.', 'Value Dt', 'Withdrawal Amt.', 'Deposit Amt.', 'Closing Balance'],
+      ['20/11/26', 'NEFT CR-HDFC0000001-TEST BUYER ONE-PRIME REALTORS AC GST-HDFCH0001', '', '20/11/26', null, 40000, 2080865.28],
+      ['21/11/26', 'NEFT CR-KKBK0000958-TEST BUYER TWO-PRIME REALTORS AC GST-KKBKH0002', '', '21/11/26', 2117365.28, null, 2117365.28],
+      ['21/11/26', 'NEFT O/W YESB0003 GST NET BANKING', '', '21/11/26', 17365.28, null, 2100000]]);
+    const r = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank GST 131 Ac.xlsx', data: b64(gst) }] });
+    assert.equal(r.status, 200, r.error);
+    const pays = r.addedRows.filter((x) => x.side === 'payment').map((x) => x.amount);
+    assert.ok(!pays.includes(2117365.28), 'the balance is not a payment');
+    assert.ok(pays.includes(17365.28), 'a real withdrawal is still added');
+    assert.ok((r.differences || []).some((d) => /closing balance/.test(d.what) && /credit with the balance/.test(d.todo)), 'listed to check');
+  });
   console.log(`bank auto, PDC and CA: ${n} checks passed`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
