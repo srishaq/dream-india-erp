@@ -233,6 +233,21 @@ const near = (a, b, tol = 0.5) => assert.ok(Math.abs(a - b) <= tol, `${a} is not
       if (kind === 'sra') assert.ok(q.quarters.filter((x) => x.pre).reduce((x, r) => x + r.out.rent, 0) > 0, 'rent before launch');
     }
   });
+  await step('shops on their own sales and payment plan, and the full project report', async () => {
+    const CF = require('../lib/feasibility-cashflow'), PRJ = require('../lib/feasibility-project-report');
+    const inp = JSON.parse(JSON.stringify(F.SAMPLE.new[0][1])); inp.rateComm = 50000; inp.assume = { ...(inp.assume || {}), commShare: 0.1 };
+    inp.plan = CF.defaults('new', 4, '2026-12'); inp.plan.comm = [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    inp.plan.payComm = [{ n: 'Booking', p: 50, at: 'booking' }, { n: 'Plinth', p: 10, at: 'plinth' }, { n: 'First slab', p: 20, at: 'slab1' }, { n: 'OC', p: 20, at: 'oc' }];
+    const rules = { code: 'Test', assume: {}, roads: F.MH_ROADS, road: '12to18' };
+    const R = F.compute('new', F.cleanInputs(inp), rules); Object.assign(R, { verdict: F.VERDICT[R.status], why: F.why(R) });
+    const q = R.cfq, Q1 = q.quarters.find((x) => x.label === 'Q1');
+    assert.ok(R.revComm > 0 && Math.abs(q.inflowTotal - R.revenue) < 1, 'collected = revenue with shops on their own plan');
+    assert.ok(Math.abs(Q1.bComm - R.revComm) < 1, 'all the shops booked in Q1');
+    assert.equal(R.plan.payComm.length, 4); assert.ok(!q.notes.some((x) => /shops' payment plan/.test(x)));
+    const buf = PRJ.projectPdf({ name: 'Test Tower', kind: 'new', city: 'Mumbai' }, { name: 'Option A', inputs: inp }, R, rules, { name: 'Test Co' });
+    assert.ok(buf.slice(0, 5).toString() === '%PDF-' && buf.length > 8000, 'the project report is a PDF');
+    assert.ok(!buf.toString('latin1').includes('₹'), 'no rupee glyph the PDF fonts cannot show');
+  });
   console.log(`Feasibility: ${n} checks passed.`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

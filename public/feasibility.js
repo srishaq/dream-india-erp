@@ -291,10 +291,11 @@
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><span class="pl-tot ${totCls(tot(arr))}">Total ${+tot(arr).toFixed(1)}%${Math.abs(tot(arr) - 100) < 0.05 ? ' ✓' : ' (should be 100%)'}</span>
       <span class="fz-chips"><button type="button" class="ghost" data-plfill="${key}:even8">Even over 8 quarters</button><button type="button" class="ghost" data-plfill="${key}:even12">Even over 12</button><button type="button" class="ghost" data-plfill="${key}:launch">Strong launch, then steady</button><button type="button" class="ghost" data-plq-add="${key}">+ quarter</button>${arr.length > 1 ? `<button type="button" class="ghost" data-plq-del="${key}">− quarter</button>` : ''}</span></div>`;
     const st = stageList().map(([k, l]) => `<span>${esc(l)}<em>month ${stageM(k)} from the start</em></span><input type="month" data-plst="${k}" value="${ymAdd(p.start, stageM(k))}">`).join('');
-    const pay = `<table class="pl-pay"><tr><th style="text-align:left">Step</th><th>%</th><th style="text-align:left">Falls due</th><th></th></tr>${p.pay.map((x, k) => `<tr><td><input data-plp="${k}" data-f="n" value="${esc(x.n)}" maxlength="60"></td><td class="p"><input data-plp="${k}" data-f="p" inputmode="decimal" value="${+(+x.p).toFixed(2)}"></td>
-      <td><select data-plp="${k}" data-f="at">${D.planMeta.at.map(([a, l]) => `<option value="${a}" ${x.at === a ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td><td class="x"><button type="button" class="ghost small" data-plp-del="${k}" title="Remove">×</button></td></tr>`).join('')}</table>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><span class="pl-tot ${totCls(tot(p.pay.map((x) => x.p)))}">Total ${+tot(p.pay.map((x) => x.p)).toFixed(1)}%</span>
-      <span class="fz-chips"><button type="button" class="ghost" data-plp-add="1">+ step</button><button type="button" class="ghost" data-plpay="clp">Construction-linked (standard)</button><button type="button" class="ghost" data-plpay="2080">20 : 80</button><button type="button" class="ghost" data-plpay="1090">10 : 90</button></span></div>`;
+    const payTbl = (key) => { const list = p[key]; return `<table class="pl-pay"><tr><th style="text-align:left">Step</th><th>%</th><th style="text-align:left">Falls due</th><th></th></tr>${list.map((x, k) => `<tr><td><input data-pk="${key}" data-plp="${k}" data-f="n" value="${esc(x.n)}" maxlength="60"></td><td class="p"><input data-pk="${key}" data-plp="${k}" data-f="p" inputmode="decimal" value="${+(+x.p).toFixed(2)}"></td>
+      <td><select data-pk="${key}" data-plp="${k}" data-f="at">${D.planMeta.at.map(([a, l]) => `<option value="${a}" ${x.at === a ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td><td class="x"><button type="button" class="ghost small" data-pk="${key}" data-plp-del="${k}" title="Remove">×</button></td></tr>`).join('')}</table>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><span class="pl-tot ${totCls(tot(list.map((x) => x.p)))}">Total ${+tot(list.map((x) => x.p)).toFixed(1)}%</span>
+      <span class="fz-chips"><button type="button" class="ghost" data-pk="${key}" data-plp-add="1">+ step</button><button type="button" class="ghost" data-pk="${key}" data-plpay="clp">Construction-linked (standard)</button><button type="button" class="ghost" data-pk="${key}" data-plpay="2080">20 : 80</button><button type="button" class="ghost" data-pk="${key}" data-plpay="1090">10 : 90</button></span></div>`; };
+    const pay = `${comm ? '<label>Flats</label>' : ''}${payTbl('pay')}${comm ? `<div style="margin-top:12px"><label><input type="checkbox" id="plPayCommSame" style="width:auto;margin-right:6px" ${p.payComm ? '' : 'checked'}>Shops pay on the same plan as the flats</label>${p.payComm ? `<label>Shops</label>${payTbl('payComm')}` : ''}</div>` : ''}`;
     const premL = ['Pre-IOD', 'IOD', 'CC', 'Plinth (further CC)', 'OC'];
     return `<details class="fz-sec" open><summary><span class="l"><span class="n">1</span><span class="st">Timeline<em>When the project starts, gets its approvals, launches and is handed over</em></span></span></summary><div class="fz-f">
         <div class="w"><label for="plStart0">Project start <i>land bought, or society / slum consent signed</i></label><input type="month" id="plStart0" value="${esc(p.start)}"></div>
@@ -414,7 +415,7 @@
       <div class="panel" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
         <div style="flex:1 1 240px"><label>Option name</label><input id="fzName" value="${esc(cur.name)}" maxlength="80" ${D.canEdit ? '' : 'disabled'} style="margin:0"></div>
         ${D.canEdit ? `<button type="button" id="fzSave">Save</button>${S ? '' : '<button type="button" class="ghost" id="fzFill">Fill from this project</button>'}` : ''}
-        <button type="button" class="ghost" id="fzPdf">Download report (PDF)</button><button type="button" class="ghost" id="fzXl">Excel</button>
+        <button type="button" class="ghost" id="fzRep" title="The full project report for management, banks and investors">Project report (PDF)</button><button type="button" class="ghost" id="fzPdf">Summary (PDF)</button><button type="button" class="ghost" id="fzXl">Excel</button>
         ${D.canEdit && cur.id ? '<button type="button" class="ghost" id="fzCopy">Copy</button><button type="button" class="ghost danger" id="fzDel">Remove</button>' : ''}
         <span class="fz-dirty" id="fzDirty" ${dirty ? '' : 'hidden'}>Not saved yet</span>
       </div>
@@ -462,9 +463,9 @@
       if (b.dataset.plfill) { const [k, f] = b.dataset.plfill.split(':'); p[k] = fills[f](); }
       else if (b.dataset.plqAdd) p[b.dataset.plqAdd].push(0);
       else if (b.dataset.plqDel) p[b.dataset.plqDel].pop();
-      else if (b.dataset.plpDel != null) p.pay.splice(+b.dataset.plpDel, 1);
-      else if (b.dataset.plpAdd) p.pay.push({ n: 'Step', p: 0, at: 'oc' });
-      else if (b.dataset.plpay) p.pay = pays[b.dataset.plpay]();
+      else if (b.dataset.plpDel != null) p[b.dataset.pk || 'pay'].splice(+b.dataset.plpDel, 1);
+      else if (b.dataset.plpAdd) p[b.dataset.pk || 'pay'].push({ n: 'Step', p: 0, at: 'oc' });
+      else if (b.dataset.plpay) p[b.dataset.pk || 'pay'] = pays[b.dataset.plpay]();
       else if (b.dataset.plsAdd) p.steps = [...(p.steps || []), { n: 'Step', d: ymAdd(p.start, 1) + '-01' }];
       else if (b.dataset.plsDel != null) p.steps.splice(+b.dataset.plsDel, 1);
       else return;
@@ -473,7 +474,7 @@
     box.addEventListener('input', (e) => {
       const el = e.target, p = PL(); if (!p || !D.canEdit) return;
       if (el.dataset.plq) p[el.dataset.plq][+el.dataset.i] = nv(el.value);
-      else if (el.dataset.plp != null) { const x = p.pay[+el.dataset.plp]; if (el.dataset.f === 'p') x.p = nv(el.value); else if (el.dataset.f === 'n') x.n = el.value; else x.at = el.value; }
+      else if (el.dataset.plp != null) { const x = p[el.dataset.pk || 'pay'][+el.dataset.plp]; if (el.dataset.f === 'p') x.p = nv(el.value); else if (el.dataset.f === 'n') x.n = el.value; else x.at = el.value; }
       else if (el.dataset.plprem != null) p.prem[+el.dataset.plprem] = nv(el.value);
       else if (el.dataset.pls != null) { const x = p.steps[+el.dataset.pls]; if (el.dataset.f === 'n') x.n = el.value; else if (/^\d{4}-\d{2}-\d{2}$/.test(el.value)) x.d = el.value; }
       else if (el.id === 'plEsc') p.esc = nv(el.value) / 100;
@@ -486,6 +487,7 @@
       if (el.id === 'plStart0' && /^\d{4}-\d{2}$/.test(el.value)) p.start = el.value;
       else if (el.dataset.plst && /^\d{4}-\d{2}$/.test(el.value)) { p.m = { ...(p.m || {}) }; p.m[el.dataset.plst] = Math.max(0, ymDiff(p.start, el.value)); }
       else if (el.id === 'plCommSame') { if (el.checked) delete p.comm; else p.comm = [...p.res]; }
+      else if (el.id === 'plPayCommSame') { if (el.checked) delete p.payComm; else p.payComm = JSON.parse(JSON.stringify(p.pay)); }
       else if (!(el.dataset.plq || el.dataset.plp != null || el.dataset.plprem != null)) return;
       rp(); later();
     });
@@ -515,9 +517,9 @@
     if ($('#fzDel')) $('#fzDel').onclick = async () => { if (!(await zConfirm(`Remove "${cur.name}"?`))) return; try { D = await C.api('/api/feasibility', { ...own(), action: 'delete', id: cur.id }); cur = null; dirty = false; paint(); } catch (e) { C.toast(e.message); } };
     const dl = async (what) => {
       if (dirty || !cur.id) { if (!D.canEdit) return; await save(); if (dirty) return; }
-      try { const r = await C.api(`/api/feasibility?${qs()}&id=${cur.id}&${what}=1`); const a = document.createElement('a'); a.href = URL.createObjectURL(blob(r.data, what === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { C.toast(e.message); }
+      try { const r = await C.api(`/api/feasibility?${qs()}&id=${cur.id}&${what}=1`); const a = document.createElement('a'); a.href = URL.createObjectURL(blob(r.data, what !== 'excel' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { C.toast(e.message); }
     };
-    $('#fzPdf').onclick = () => dl('pdf'); $('#fzXl').onclick = () => dl('excel');
+    $('#fzPdf').onclick = () => dl('pdf'); $('#fzRep').onclick = () => dl('report'); $('#fzXl').onclick = () => dl('excel');
     const rb = $('#fzRules');
     if (rb) rb.onclick = async () => {
       if (!(await zConfirm(`Make the standard figures of this option the company's starting figures for ${D.project.state || 'this state'}? Options already saved keep their own figures where they were changed.`))) return;

@@ -1,7 +1,7 @@
 // Feasibility of a project (lib/feasibility.js): FSI and TDR, rehab and sale areas, costs, revenue, margin and the call.
 // GET  ?project=ID                         → { project, rules, list, canEdit, canRules }
 // GET  ?project=ID&id=X                    → { option, result } one option with its figures worked out
-// GET  ?project=ID&id=X&pdf=1 | &excel=1   → { name, data } the report (base64)
+// GET  ?project=ID&id=X&pdf=1 | &excel=1 | &report=1 (the full project report for management and banks)   → { name, data } the report (base64)
 // GET  ?project=ID&from=project            → { inputs, said } figures taken from the project's own screens
 // POST { project, action: 'calc', inputs }               work the figures out, nothing saved
 // POST { project, action: 'save', id?, name, inputs }    add an option, or change one
@@ -17,6 +17,7 @@ const db = require('../lib/db');
 const audit = require('../lib/audit');
 const F = require('../lib/feasibility');
 const REP = require('../lib/feasibility-report');
+const PRJ = require('../lib/feasibility-project-report');
 const CF = require('../lib/feasibility-cashflow');
 
 // Dream India ERP (from Zuri, 27 Nov 2026): Management and the Admin
@@ -67,9 +68,10 @@ module.exports = route({
       const R = result(p, x.inputs, rules);
       const by = x.updated_by || x.created_by ? await db.one('select name from users where id = $1', [x.updated_by || x.created_by]) : null;
       const opt = { id: x.id, name: x.name, inputs: x.inputs, updated_at: x.updated_at || x.created_at, by: by ? by.name : '' };
-      if (req.query.pdf) {
+      if (req.query.pdf || req.query.report) {
         const co = await db.one('select name from companies order by id limit 1').catch(() => null);
         const who = { name: co ? co.name : 'Dream India', logo: null };
+        if (req.query.report) return res.json({ name: PRJ.fileName(p, x), data: PRJ.projectPdf(p, opt, R, rules, who).toString('base64') });
         return res.json({ name: REP.fileName(p, x, 'pdf'), data: REP.pdf(p, opt, R, rules, who).toString('base64') });
       }
       if (req.query.excel) return res.json({ name: REP.fileName(p, x, 'xlsx'), data: REP.xlsx(p, opt, R, rules).toString('base64') });
