@@ -125,6 +125,8 @@
     { id: 'build', t: 'Construction', d: 'What it costs to build, per sq ft', open: 1, f: [
       { k: 'rateSaleCon', l: 'Construction rate (sale building)', u: '₹ per sq ft built', need: 1, hint: 'With a substructure rate below, this is the superstructure rate' },
       { k: 'rateRehabCon', l: 'Construction rate (rehab building)', u: '₹ per sq ft built', kinds: ['sra'], when: () => !is3311(), need: 1 },
+      { k: 'rateCommCon', l: 'Construction rate (shops)', u: '₹ per sq ft built', hint: 'Optional, when the shops cost less (little interior work). Blank: the sale building rate' },
+      { k: 'rateParkCon', l: 'Parking levels and basements rate', u: '₹ per sq ft' }, { k: 'parkConArea', l: 'Parking levels and basements area', u: 'sq ft', hint: 'From the parking plans, all levels. Counted over and above the loading' },
       { k: 'rateSubCon', l: 'Substructure rate (basements, podium)', u: '₹ per sq ft', hint: 'Optional. Blank: one rate for the whole building' },
       { k: 'subArea', l: 'Substructure area', u: 'sq ft', ph: 'auto', hint: 'Used with the substructure rate. Blank: the loading area (sale built-up × the loading below)' },
       { k: 'assume.saleLoad', l: 'Loading on the sale building', u: 'lifts, lobby, staircase', pct: 1, opts: [40, 50, 60, 70, 80, 90, 100].map((v) => [v / 100, v + '%']) },
@@ -296,7 +298,10 @@
     const premL = ['Pre-IOD', 'IOD', 'CC', 'Plinth (further CC)', 'OC'];
     return `<details class="fz-sec" open><summary><span class="l"><span class="n">1</span><span class="st">Timeline<em>When the project starts, gets its approvals, launches and is handed over</em></span></span></summary><div class="fz-f">
         <div class="w"><label for="plStart0">Project start <i>land bought, or society / slum consent signed</i></label><input type="month" id="plStart0" value="${esc(p.start)}"></div>
-        <div class="w pl-st">${st}</div><div class="fz-note">Costs start at the project start (land, permissions, rent). Sales start at launch: quarters before it show as P1, P2…, the launch quarter is Q1.</div></div></details>
+        <div class="w pl-st">${st}</div>
+        <div class="w"><label>Approval path <i>each step and its date; shown on the cash flow</i></label><table class="pl-pay">${(p.steps || []).map((x, k) => `<tr><td><input data-pls="${k}" data-f="n" value="${esc(x.n)}" maxlength="80"></td><td style="width:160px"><input type="date" data-pls="${k}" data-f="d" value="${esc(x.d)}"></td><td class="x"><button type="button" class="ghost small" data-pls-del="${k}" title="Remove">×</button></td></tr>`).join('')}</table>
+          <button type="button" class="ghost small" data-pls-add="1" style="margin-top:6px">+ step</button></div>
+        <div class="fz-note">Costs start at the project start (land, permissions, rent). Sales start at launch: quarters before it show as P1, P2…, the launch quarter is Q1.</div></div></details>
       <details class="fz-sec" open><summary><span class="l"><span class="n">2</span><span class="st">Sales plan<em>How much of the saleable area you expect to sell in each quarter from launch</em></span></span></summary><div class="fz-f">
         <div class="w"><label>Flats${R ? ` <i>${nf(R.saleableRes)} sq ft carpet at ₹${nf(inputs.rateRes)} today</i>` : ''}</label>${qGrid('res', p.res)}</div>
         ${comm ? `<div class="w"><label><input type="checkbox" id="plCommSame" style="width:auto;margin-right:6px" ${p.comm ? '' : 'checked'}>Shops sell on the same plan as the flats</label>${p.comm ? `<label>Shops <i>${nf(R.saleableComm)} sq ft</i></label>${qGrid('comm', p.comm)}` : ''}</div>` : ''}
@@ -453,6 +458,8 @@
       else if (b.dataset.plpDel != null) p.pay.splice(+b.dataset.plpDel, 1);
       else if (b.dataset.plpAdd) p.pay.push({ n: 'Step', p: 0, at: 'oc' });
       else if (b.dataset.plpay) p.pay = pays[b.dataset.plpay]();
+      else if (b.dataset.plsAdd) p.steps = [...(p.steps || []), { n: 'Step', d: ymAdd(p.start, 1) + '-01' }];
+      else if (b.dataset.plsDel != null) p.steps.splice(+b.dataset.plsDel, 1);
       else return;
       rp(); later();
     });
@@ -461,6 +468,7 @@
       if (el.dataset.plq) p[el.dataset.plq][+el.dataset.i] = nv(el.value);
       else if (el.dataset.plp != null) { const x = p.pay[+el.dataset.plp]; if (el.dataset.f === 'p') x.p = nv(el.value); else if (el.dataset.f === 'n') x.n = el.value; else x.at = el.value; }
       else if (el.dataset.plprem != null) p.prem[+el.dataset.plprem] = nv(el.value);
+      else if (el.dataset.pls != null) { const x = p.steps[+el.dataset.pls]; if (el.dataset.f === 'n') x.n = el.value; else if (/^\d{4}-\d{2}-\d{2}$/.test(el.value)) x.d = el.value; }
       else if (el.id === 'plEsc') p.esc = nv(el.value) / 100;
       else if (el.id === 'plMkt') p.mktLaunch = Math.min(1, nv(el.value) / 100);
       else return;
