@@ -3,6 +3,7 @@
 // (lib/feasibility.js). Mounted by app.js: window.Feasibility.render(ctx, projectId).
 (function () {
   let C = null, P = null, S = null, D = null, cur = null, inputs = {}, R = null, dirty = false, timer = null, pane = 'inputs';
+  let kd = null; // the cash-flow box opened for details
   let tab = 'area'; try { tab = sessionStorage.getItem('erp_feas_tab') || 'area'; } catch {}
   // the four steps (Rafi Sir, 3 Dec 2026): what can be built and sold, what it costs, how it sells and is paid for, the cash flow
   const TABS = [['area', 'Sale Area', 'What the plot can carry and sell'], ['cost', 'Costs & Profitability', 'What it costs and earns'], ['plan', 'Sales & Payment Plan', 'How it sells, quarter by quarter'], ['cash', 'Cash Flow', 'Money in and out, and the funds needed']];
@@ -76,6 +77,10 @@
   .fz .pl-st{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:6px 10px;align-items:center;font-size:13.5px}.fz .pl-st input{margin:0}.fz .pl-st em{font-style:normal;color:var(--ink-3);font-size:12px;display:block}
   .fz .fz-chips{display:flex;gap:6px;flex-wrap:wrap}.fz .fz-chips button{font-size:12.5px;padding:5px 10px}
   .fz .cf-k{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.fz .cf-k div{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .fz .cf-k button{all:unset;box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;position:relative;display:block}.fz .cf-k button:hover{border-color:var(--brand);box-shadow:0 2px 10px rgba(42,35,112,.08)}.fz .cf-k button.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand) inset}.fz .cf-k button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  .fz .cf-k button i{font-style:normal;position:absolute;top:10px;right:12px;font-size:11px;color:var(--ink-3)}.fz .cf-k button.on i{color:var(--brand)}
+  .fz .cf-d{background:#fff;border:1px solid var(--brand);border-radius:14px;padding:14px 16px;margin:10px 0 2px}.fz .cf-d h3{margin:0 0 4px;font-size:16px}.fz .cf-d p{margin:4px 0 10px;color:var(--ink-2);font-size:13.5px;line-height:1.5}.fz .cf-d .x{float:right}
+  .fz .cf-d table{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}.fz .cf-d th{text-align:right;font-weight:600;color:var(--ink-3);font-size:12px;padding:5px 8px;border-bottom:1px solid var(--line)}.fz .cf-d th:first-child,.fz .cf-d td:first-child{text-align:left}.fz .cf-d td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.fz .cf-d tr.hi td{background:#FFF6DD;font-weight:600}.fz .cf-d tr.tot td{font-weight:700;border-top:2px solid var(--ink-2)}.fz .cf-d td.neg{color:var(--bad)}.fz .cf-d .scroll{overflow-x:auto}
   .fz .cf-k b{display:block;font-size:22px;color:var(--brand)}.fz .cf-k b.bad{color:var(--bad)}.fz .cf-k span{font-size:12.5px;color:var(--ink-2);display:block}.fz .cf-k em{font-style:normal;font-size:12px;color:var(--ink-3)}
   .fz .cf-chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}.fz .cf-chk div{border-radius:12px;padding:10px 14px;border:1px solid #A9DCCB;background:var(--good-tint);font-size:13px}.fz .cf-chk div.bad{border-color:#F1B7AE;background:var(--bad-tint)}
   .fz .cf-chk b{display:block;font-size:14px}
@@ -127,7 +132,7 @@
       { k: 'rateRehabCon', l: 'Construction rate (rehab building)', u: '₹ per sq ft built', kinds: ['sra'], when: () => !is3311(), need: 1 },
       { k: 'rateCommCon', l: 'Construction rate (shops)', u: '₹ per sq ft built', hint: 'Optional, when the shops cost less (little interior work). Blank: the sale building rate' },
       { k: 'rateParkCon', l: 'Parking levels and basements rate', u: '₹ per sq ft' }, { k: 'parkConArea', l: 'Parking levels and basements area', u: 'sq ft', hint: 'From the parking plans, all levels. Counted over and above the loading' },
-      { k: 'rateSubCon', l: 'Substructure rate (basements, podium)', u: '₹ per sq ft', hint: 'Optional. Blank: one rate for the whole building' },
+      { k: 'rateSubCon', l: 'Substructure rate (basements, podium)', u: '₹ per sq ft', hint: 'Optional, for when parking is not entered above. Blank: one rate for the whole building. Leave blank if you entered the parking levels and basements' },
       { k: 'subArea', l: 'Substructure area', u: 'sq ft', ph: 'auto', hint: 'Used with the substructure rate. Blank: the loading area (sale built-up × the loading below)' },
       { k: 'assume.saleLoad', l: 'Loading on the sale building', u: 'lifts, lobby, staircase', pct: 1, opts: [40, 50, 60, 70, 80, 90, 100].map((v) => [v / 100, v + '%']) },
       { k: 'assume.rehabLoad', l: 'Loading on the rehab building', u: 'lifts, lobby, staircase', pct: 1, kinds: ['sra'], when: () => !is3311(), opts: [20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100].map((v) => [v / 100, v + '%']) },
@@ -342,6 +347,73 @@
       <div class="fz-next"><button type="button" data-goto="cash">Next: Cash Flow →</button></div>`;
   }
   // ---- the cash flow ----
+
+  // ---- the cash-flow boxes, each opening the working behind its figure ----
+  const asm = (k) => (R && R.assume && R.assume[k] != null ? R.assume[k] : ruleVal(k));
+  const HEADS = [['land', 'Land'], ['prem', 'Premiums & approvals'], ['rent', 'Rent, shifting & corpus'], ['rcon', 'Rehab building'], ['scon', 'Sale building'], ['prof', 'Architects & consultants'], ['mkt', 'Marketing & brokerage'], ['oh', 'Overheads'], ['cont', 'Contingency']];
+  const qn = (r) => `${r.label} <span class="muted">${esc(r.from.slice(0, 3))}–${esc(r.to)}</span>`;
+  const crs = (v) => (v < 0 ? '−' : '') + cr(Math.abs(v));
+  const cv = (v) => `<td class="${v < -1e5 ? 'neg' : ''}">${Math.abs(v) < 5e4 ? '—' : crs(v)}</td>`;
+  const dTable = (cols, rows) => `<div class="scroll"><table><thead><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  function cashBoxes(q, be) {
+    return [['peak', cr(q.peak), 'Fund requirement', `The lowest point of the running total, with interest: ${q.peakLabel || '—'}`, 1],
+      ['pre', cr(q.preSpend), 'Spent before launch', `Land, approvals${R.rehabRel ? ', rent' : ''} and work before sales start`],
+      ['int', cr(q.interest), 'Interest', `At ${pc(asm('debtRate'))} a year on the money out of pocket, month by month`],
+      ['be', esc(be), 'Cash breaks even', 'From here the running total stays above zero'],
+      ['irr', R.irr == null ? '—' : pc(R.irr), 'IRR', 'Yearly return on the money put in, from the monthly cash flow'],
+      ['profit', cr(R.profit), 'Profit after interest', `${pc(R.margin)} on cost · ${pc(R.marginRev)} on sales`],
+      ['maxq', q.maxQuarter ? cr(q.maxQuarter.spend) : '—', "Biggest quarter's spend", q.maxQuarter ? `${q.maxQuarter.label} (${q.maxQuarter.from}–${q.maxQuarter.to})` : ''],
+      ['len', `${Math.ceil(q.months.length / 3)} quarters`, 'Project length', `${q.quarters[0].from} to ${q.quarters[q.quarters.length - 1].to}`]];
+  }
+  function cashDetail(k, q, be) {
+    const Q = q.quarters, peakI = Q.reduce((b, r, j) => (r.cum < Q[b].cum ? j : b), 0), rate = asm('debtRate');
+    const heads = (rows) => HEADS.map(([h, l]) => [l, rows.reduce((x, r) => x + r.out[h], 0)]).filter(([, v]) => Math.abs(v) >= 5e4);
+    const monthOf = (m) => { const [y, mo] = q.start.split('-').map(Number), d = new Date(Date.UTC(y, mo - 1 + m, 1)); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+    let h = '', p = '', body = '';
+    if (k === 'peak') {
+      // worked month by month, to the month the running total is lowest, so the parts add up to the figure on the box
+      const M = q.months, pm = M.reduce((b, r, j) => (r.cum < M[b].cum ? j : b), 0), upto = M.slice(0, pm + 1);
+      const spent = heads(upto), inn = upto.reduce((x, r) => x + r.inflow, 0), intr = upto.reduce((x, r) => x + r.interest, 0), out = spent.reduce((x, [, v]) => x + v, 0);
+      const pq = Q.find((r) => r.q === Math.floor((pm + ((Number(q.start.split('-')[1]) - 1) % 3)) / 3)) || Q[peakI], pqi = Q.indexOf(pq);
+      h = 'Fund requirement'; p = `The most money out of pocket at one time: ${cr(q.peak)}, reached in ${monthOf(pm)} (${esc(pq.label)}). This is what equity, a loan or both must cover. After this, buyers' payments bring in more each month than goes out, so the gap closes.`;
+      body = `<h4 style="margin:10px 0 2px">How the gap builds up, ${esc(Q[0].from)} to ${monthOf(pm)}</h4>` + dTable(['', 'Amount'], [...spent.map(([l, v]) => `<tr><td>${esc(l)}</td>${cv(-v)}</tr>`), `<tr><td>Interest</td>${cv(-intr)}</tr>`, `<tr><td>Collected from buyers</td>${cv(inn)}</tr>`, `<tr class="tot"><td>Out of pocket at the peak</td>${cv(inn - out - intr)}</tr>`])
+        + `<h4 style="margin:12px 0 2px">Quarter by quarter</h4><p style="margin:0 0 4px;font-size:12.5px">The running total is at the end of each quarter; the peak month falls inside ${esc(pq.label)}.</p>` + dTable(['Quarter', 'Spent', 'Interest', 'Collected', 'Net', 'Running total'], Q.slice(0, Math.min(Q.length, pqi + 3)).map((r, j) => `<tr class="${j === pqi ? 'hi' : ''}"><td>${qn(r)}</td>${cv(-r.spend)}${cv(-r.interest)}${cv(r.inflow)}${cv(r.net)}${cv(r.cum)}</tr>`));
+    } else if (k === 'pre') {
+      const pre = Q.filter((r) => r.pre), spent = heads(pre);
+      h = 'Spent before launch'; p = `Everything paid out before sales open in ${esc(q.launchLabel)}: ${cr(q.preSpend)}, all from your own funds or a loan, because nothing is collected yet.${q.preSpend && q.peak ? ` It is ${Math.round(q.preSpend / q.peak * 100)}% of the fund requirement.` : ''}`;
+      body = dTable(['', 'Amount', 'Share'], [...spent.map(([l, v]) => `<tr><td>${esc(l)}</td>${cv(-v)}<td>${pc(v / q.preSpend)}</td></tr>`), `<tr class="tot"><td>Before launch in all</td>${cv(-q.preSpend)}<td>100%</td></tr>`])
+        + `<h4 style="margin:12px 0 2px">By quarter</h4>` + dTable(['Quarter', ...spent.map(([l]) => esc(l)), 'In all'], pre.map((r) => `<tr><td>${qn(r)}${r.marks.length ? ' · ' + esc(r.marks.join(', ')) : ''}</td>${HEADS.filter(([, l]) => spent.some(([x]) => x === l)).map(([hh]) => cv(-r.out[hh])).join('')}${cv(-r.spend)}</tr>`));
+    } else if (k === 'int') {
+      const rows = Q.filter((r) => r.interest > 5e4);
+      h = 'Interest'; p = `${pc(rate)} a year (set under Assumptions), charged every month on the money out of pocket that month (the running total when it is below zero). It stops once collections cover the gap. ${cr(q.interest)} in all, ${pc(q.interest / R.total)} of the total cost. Bringing sales or the shops' booking money forward, or paying premiums later, cuts it.`;
+      body = dTable(['Quarter', 'Out of pocket at the end', 'Interest'], [...rows.map((r) => `<tr><td>${qn(r)}</td>${cv(Math.min(0, r.cum))}${cv(-r.interest)}</tr>`), `<tr class="tot"><td>In all</td><td></td>${cv(-q.interest)}</tr>`]);
+    } else if (k === 'be') {
+      const bi = (() => { let j = -1; Q.forEach((r, i) => { if (r.cum < 0) j = i; }); return j + 1; })();
+      h = 'Cash breaks even'; p = bi < Q.length ? `The running total turns positive in ${esc(Q[bi].label)} (${esc(Q[bi].from)}–${esc(Q[bi].to)}) and stays positive: by then every rupee put in, with interest, has come back. Money collected after this is profit.` : 'In this plan the running total never stays above zero.';
+      body = dTable(['Quarter', 'Collected', 'Spent with interest', 'Net', 'Running total'], Q.map((r, j) => `<tr class="${j === bi ? 'hi' : ''}"><td>${qn(r)}</td>${cv(r.inflow)}${cv(-(r.spend + r.interest))}${cv(r.net)}${cv(r.cum)}</tr>`));
+    } else if (k === 'irr') {
+      const yrs = q.months.length / 12, inn = q.inflowTotal, out = q.outflowTotal;
+      h = 'IRR (yearly return)'; p = `The yearly rate at which the money put in grows, worked out from the cash going in and out each month over ${nf(yrs, 1)} years. Interest is left out here, because the IRR is the return the project earns before it is financed. Compare it with the cost of money (${pc(rate)}) and your hurdle of ${pc(R.hurdle)}.`;
+      body = dTable(['', 'Amount'], [`<tr><td>Collected from buyers</td>${cv(inn)}</tr>`, `<tr><td>Spent, without interest</td>${cv(-out)}</tr>`, `<tr class="tot"><td>Surplus before interest</td>${cv(inn - out)}</tr>`, `<tr><td>Most put in at one time</td>${cv(-q.peak)}</tr>`, `<tr><td>Value today at ${pc(asm('disc'))} a year (NPV)</td>${cv(R.npv)}</tr>`, `<tr class="tot"><td>IRR</td><td>${R.irr == null ? '—' : pc(R.irr)}</td></tr>`])
+        + `<p style="margin-top:10px">The sooner the money comes back, the higher the IRR: the same profit over a longer project gives a lower IRR.</p>`;
+    } else if (k === 'profit') {
+      h = 'Profit after interest'; p = `What is left after every cost, interest included: ${pc(R.margin)} of the cost and ${pc(R.marginRev)} of the sales.`;
+      body = dTable(['', 'Amount', 'Share of cost'], [`<tr><td><b>Revenue</b></td>${cv(R.revenue)}<td></td></tr>`, ...R.cats.map(([l, v]) => `<tr><td>${esc(l)}</td>${cv(-v)}<td>${pc(v / R.total)}</td></tr>`), `<tr><td><b>Total cost</b></td>${cv(-R.total)}<td>100%</td></tr>`, `<tr class="tot"><td>Profit</td>${cv(R.profit)}<td></td></tr>`])
+        + `<p style="margin-top:10px">Flats must sell at ₹${nf(R.breakeven)} a sq ft to break even, and ₹${nf(R.minRate)} for a ${pc(R.target)} margin.</p>`;
+    } else if (k === 'maxq') {
+      const r = Q.find((x) => q.maxQuarter && x.label === q.maxQuarter.label) || Q[0], spent = heads([r]);
+      h = "Biggest quarter's spend"; p = `${esc(r.label)} (${esc(r.from)}–${esc(r.to)}) pays out the most: ${cr(r.spend)}${r.marks.length ? `, with ${esc(r.marks.join(', '))}` : ''}. Line the funding up before it.`;
+      body = dTable(['', 'Amount', 'Share'], [...spent.map(([l, v]) => `<tr><td>${esc(l)}</td>${cv(-v)}<td>${pc(v / r.spend)}</td></tr>`), `<tr class="tot"><td>Spent in the quarter</td>${cv(-r.spend)}<td>100%</td></tr>`, `<tr><td>Collected the same quarter</td>${cv(r.inflow)}<td></td></tr>`, `<tr><td>Interest</td>${cv(-r.interest)}<td></td></tr>`])
+        + `<h4 style="margin:12px 0 2px">The five biggest quarters</h4>` + dTable(['Quarter', 'Spent', 'Collected'], [...Q].sort((a, b) => b.spend - a.spend).slice(0, 5).map((x) => `<tr class="${x === r ? 'hi' : ''}"><td>${qn(x)}</td>${cv(-x.spend)}${cv(x.inflow)}</td></tr>`));
+    } else if (k === 'len') {
+      const st = q.stages, L = [['Project start', 0], ['Pre-IOD', st.preIod], ['IOD', st.iod], ['CC: construction starts', st.cc], ['Launch: sales start', st.launch], ['Plinth', st.plinth], ['Top slab', st.top], ['OC: possession', st.oc]];
+      if (st.vacate != null) L.push(['Families move out', st.vacate], ['Rehab building starts', st.rehabStart], ['Rehab building handed over', st.rehabEnd]);
+      h = 'Project length'; p = `${Math.ceil(q.months.length / 3)} quarters (${q.months.length} months), from ${esc(Q[0].from)} to the last collection in ${esc(Q[Q.length - 1].to)}. Change the dates on the Sales & Payment Plan tab.`;
+      body = dTable(['Stage', 'Month', 'From start'], L.filter(([, m]) => m != null).sort((a, b) => a[1] - b[1]).map(([l, m]) => `<tr><td>${esc(l)}</td><td>${monthOf(m)}</td><td>month ${m}</td></tr>`))
+        + `<p style="margin-top:10px"><button type="button" class="ghost" data-goto="plan">Change the dates</button></p>`;
+    }
+    return `<div class="cf-d" id="cfDetail"><button type="button" class="ghost x" data-kd="${k}">Close</button><h3>${h}</h3><p>${p}</p>${body}</div>`;
+  }
   function cashHtml() {
     if (!PL()) return `<div class="panel"><h2 class="sm">The cash flow needs the sales and payment plan</h2><p class="muted" style="margin:0 0 10px">Until then the ERP spreads the money over the project years only (below). With a plan, every cost falls on its own date from day one, and sales come in on your payment plan.</p><button type="button" data-goto="plan">Go to Sales & Payment Plan</button></div>
       ${R ? T('Cash flow by year', tableHtml(secs()['Cash flow by year'])) : ''}`;
@@ -360,15 +432,8 @@
     }
     body += `<tr class="tot"><td>In all</td>${cols.map(([k]) => cell(sum((r) => val(r, k)))).join('')}${cell(sum((r) => r.net))}<td></td></tr>`;
     return `${q.notes.map((w) => `<div class="fz-plain">${esc(w)}</div>`).join('')}
-      <div class="cf-k">
-        <div><b class="bad">${cr(q.peak)}</b><span>Fund requirement</span><em>The lowest point of the running total, with interest: ${esc(q.peakLabel || '—')}</em></div>
-        <div><b>${cr(q.preSpend)}</b><span>Spent before launch</span><em>Land, approvals${R.rehabRel ? ', rent' : ''} and work before sales start</em></div>
-        <div><b>${cr(q.interest)}</b><span>Interest</span><em>At ${pc(ruleVal('debtRate'))} a year on the money out of pocket, month by month</em></div>
-        <div><b>${esc(be)}</b><span>Cash breaks even</span><em>From here the running total stays above zero</em></div>
-        <div><b>${R.irr == null ? '—' : pc(R.irr)}</b><span>IRR</span><em>Yearly return on the money put in, from the monthly cash flow</em></div>
-        <div><b>${cr(R.profit)}</b><span>Profit after interest</span><em>${pc(R.margin)} on cost · ${pc(R.marginRev)} on sales</em></div>
-        <div><b>${q.maxQuarter ? cr(q.maxQuarter.spend) : '—'}</b><span>Biggest quarter's spend</span><em>${q.maxQuarter ? esc(q.maxQuarter.label + ' (' + q.maxQuarter.from + '–' + q.maxQuarter.to + ')') : ''}</em></div>
-        <div><b>${Math.ceil(q.months.length / 3)} quarters</b><span>Project length</span><em>${esc(q.quarters[0].from)} to ${esc(q.quarters[q.quarters.length - 1].to)}</em></div></div>
+      <div class="cf-k">${cashBoxes(q, be).map(([k, v, l, t, bad]) => `<button type="button" data-kd="${k}" class="${kd === k ? 'on' : ''}" aria-expanded="${kd === k}"><i>${kd === k ? 'Close ▴' : 'Details ▾'}</i><b class="${bad ? 'bad' : ''}">${v}</b><span>${esc(l)}</span><em>${esc(t)}</em></button>`).join('')}</div>
+      ${kd ? cashDetail(kd, q, be) : ''}
       <div class="cf-chk"><div class="${chkCost ? '' : 'bad'}"><b>${chkCost ? '✓' : '✗'} Costs in the cash flow</b>Every cost head: ${cr(R.total)}. In the cash flow: ${cr(costIn)}.</div>
         <div class="${chkRev ? '' : 'bad'}"><b>${chkRev ? '✓' : '✗'} Sales collected</b>Revenue ${cr(R.revenue)}. Collected in the cash flow: ${cr(q.inflowTotal)}.</div>
         <div class="${chkSold ? '' : 'bad'}"><b>${chkSold ? '✓' : '✗'} Everything sold</b>The sales plan sells ${+q.sold.res.toFixed(1)}% of the flats.</div></div>
@@ -505,7 +570,7 @@
     box.addEventListener('change', (e) => { if (['road', 'scheme'].includes(e.target.dataset.k)) { const keep = $$('details.fz-sec', box).map((d) => d.open); $('#fzIn').innerHTML = inputsHtml(); $$('details.fz-sec', box).forEach((d, k) => (d.open = keep[k])); } });
     const goTab = (k) => { tab = k; try { sessionStorage.setItem('erp_feas_tab', k); } catch {} pane = 'inputs'; paint(); window.scrollTo(0, Math.max(0, ($('.fz-tabs') || document.body).getBoundingClientRect().top + window.scrollY - 80)); };
     $$('[data-tab]').forEach((b) => (b.onclick = () => goTab(b.dataset.tab)));
-    $('.fz').addEventListener('click', (e) => { const g = e.target.closest('[data-goto]'); if (g) goTab(g.dataset.goto); });
+    $('.fz').addEventListener('click', (e) => { const g = e.target.closest('[data-goto]'); if (g) return goTab(g.dataset.goto); const b = e.target.closest('[data-kd]'); if (b) { kd = kd === b.dataset.kd ? null : b.dataset.kd; paintResults(); const d = $('#cfDetail'); if (d && d.getBoundingClientRect().bottom > window.innerHeight) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } });
     wirePlan();
     $$('.fz-seg button').forEach((b) => (b.onclick = () => { pane = b.dataset.pane; $$('.fz-seg button').forEach((x) => x.classList.toggle('on', x === b)); $('.fz-split').dataset.pane = pane; }));
     const nm = $('#fzName'); if (nm) nm.oninput = () => { cur.name = nm.value; dirty = true; $('#fzDirty').hidden = false; };
