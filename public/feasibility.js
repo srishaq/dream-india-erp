@@ -427,8 +427,15 @@
     $$('[data-opt]').forEach((b) => (b.onclick = async () => { if (dirty && !(await zConfirm('This option has changes that are not saved. Leave them?'))) return; await open(+b.dataset.opt); }));
     const nw = async () => {
       if (dirty && !(await zConfirm('This option has changes that are not saved. Leave them?'))) return;
+      // a new option starts as a copy of the one on screen, else the first one (the consultant's, usually), so it has every
+      // figure (set-back, free FSI, premiums, approvals) and only what is different needs changing (Rafi Sir, 3 Dec 2026)
+      const base = cur && cur.id ? { id: cur.id, name: cur.name } : D.list[0] ? { id: D.list[0].id, name: D.list[0].name } : null;
       cur = { id: null, name: `Option ${String.fromCharCode(65 + Math.min(25, D.list.length))}` }; inputs = { plan: JSON.parse(JSON.stringify(D.planDefaults)) }; dirty = true; R = null;
-      try { const f = await C.api(`/api/feasibility?${qs()}&from=project`); inputs = { ...f.inputs, plan: inputs.plan }; if (f.said.length) C.toast((S ? 'Carried over: ' : 'Filled from this project: ') + f.said.join('; ') + '.'); } catch {}
+      if (base) {
+        try { const r = await C.api(`/api/feasibility?${qs()}&id=${base.id}`); const x = JSON.parse(JSON.stringify(r.option.inputs || {})); delete x.notes; inputs = { ...x, plan: x.plan || inputs.plan }; C.toast(`Started from "${base.name}": every figure is carried over. Change what is different, then Save.`); } catch {}
+      } else {
+        try { const f = await C.api(`/api/feasibility?${qs()}&from=project`); inputs = { ...f.inputs, plan: inputs.plan }; if (f.said.length) C.toast((S ? 'Carried over: ' : 'Filled from this project: ') + f.said.join('; ') + '.'); } catch {}
+      }
       paint(); calc();
     };
     if ($('#fzNew')) $('#fzNew').onclick = nw;
