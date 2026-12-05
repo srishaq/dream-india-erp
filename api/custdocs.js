@@ -266,6 +266,26 @@ module.exports = route({
       if (r.imported && r.imported.length) await audit.record(db.q, { user: u, action: 'import', entity: 'project-docs', entityId: pid, projectId: pid, after: { files: r.imported.length } });
       return res.json({ ok: true, ...r });
     }
+    // a filed return already in the connected Google Drive (put there for the ERP): copied into the company's
+    // Filed tax returns folder and listed, so a large scan need not come up through the browser
+    if (b.action === 'tax.fromdrive') {
+      if (!TAX.add(u)) throw fail(403, 'Your role cannot add filed returns.');
+      const kind = KINDS.tax.includes(b.kind) ? b.kind : null; if (!kind) throw fail(400, 'Choose what the document is.');
+      const title = str(b.title, 160); if (!title) throw fail(400, 'Write the year or period.');
+      const fid = String(b.fileId || '').trim(); if (!/^[\w-]{10,}$/.test(fid)) throw fail(400, 'Give the Drive file id.');
+      const src = await gd.call(`/drive/v3/files/${encodeURIComponent(fid)}?fields=id,name,mimeType,size&supportsAllDrives=true`);
+      if (!TYPES[src.mimeType]) throw fail(400, 'That file is not a PDF, photo, Word or Excel file.');
+      const label = require('../lib/book').info().company;
+      const parent = await gd.folder(`tax:${label}`, `${label} - Filed tax returns`, 'tax-returns', 'Filed tax returns');
+      const name = str(b.fileName, 160) || src.name;
+      const cp = await gd.call(`/drive/v3/files/${encodeURIComponent(fid)}/copy?fields=id,size&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: `${kind.replace(/[:/]/g, ' -')} - ${title} - ${name}`.slice(0, 200), parents: [parent] }) });
+      const size = Number(cp.size || src.size || 0);
+      const row = await db.one(`insert into customer_docs (owner_kind, label, kind, title, file_name, mime, size, drive_file_id, received, status, uploaded_by, ready_at)
+          values ('tax', $1, $2, $3, $4, $5, $6, $7, $6, 'ready', $8, now()) returning id`, [label, kind, title, name, src.mimeType, size, cp.id, u.id]);
+      await audit.record(db.q, { user: u, action: 'add', entity: 'customer-doc', entityId: row.id, after: { label, kind, title, from: 'drive' } });
+      return res.json({ ok: true, id: row.id });
+    }
     if (b.action === 'remove') {
       const d = await docFor(u, intOr(b.docId));
       if (!canRemove(u, d.owner_kind)) throw fail(403, d.owner_kind === 'tax' ? 'Only Head Accounts, Management or the Admin can remove a filed return.' : d.owner_kind === 'tenant' ? 'Only Head Accounts or the Admin can remove a tenant document.' : 'Only Head CRM or the Admin can remove a buyer document.');
