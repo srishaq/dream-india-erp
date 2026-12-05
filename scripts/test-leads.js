@@ -293,6 +293,60 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.ok((await anas('/api/sourcing')).partners.some((p) => p.id === cp.id));
   });
 
+  await step('ERP set-up for staff (5 Dec 2026): site visit source, CP and managers; edit a lead; edit a partner; OBM/IBM; Aspire call sheets; no Lookup for sourcing', async () => {
+    const anas = await mk('anas5', 'sourcing'), fahad = await mk('fahad5', 'sourcing');
+    const cpRow = await db.one("select id, name, contact_person, phone from channel_partners where name = 'Harbour View Realty'");
+    // the GRE's site visit: the source is needed; a channel partner's visit needs firm, person and mobile
+    assert.equal((await asma('/api/leads', { action: 'walkin', name: 'Sara Ali', phone: '9820081001', projectId: sig.id, source: 'nonsense' })).status, 400, 'source must be from the list');
+    assert.equal((await asma('/api/leads', { action: 'walkin', name: 'Sara Ali', phone: '9820081001', projectId: sig.id, source: 'channel_partner', cpFirm: 'Harbour View Realty' })).status, 400, 'CP name and mobile needed');
+    const w = await asma('/api/leads', { action: 'walkin', name: 'Sara Ali', phone: '9820081001', projectId: sig.id, source: 'channel_partner', cpFirm: 'harbour view realty', cpName: 'Imran Shaikh', cpPhone: '9820055667', sourcingBy: anas.id, to: amaan.id });
+    assert.equal(w.ok, true, w.error);
+    let l = await db.one('select * from mkt_leads where id = $1', [w.id]);
+    assert.equal(l.visit_source, 'channel_partner'); assert.equal(l.owner_cp_id, cpRow.id, 'matched to the partner list'); assert.equal(l.visit_via, 'partner');
+    assert.equal(l.sourcing_by, anas.id); assert.equal(l.closing_by, amaan.id); assert.equal(l.visit_cp_name, 'Imran Shaikh');
+    const one = await asma('/api/leads?id=' + w.id);
+    assert.equal(one.lead.sourcing_name, 'anas5'); assert.equal(one.lead.closing_name, (await db.one('select name from users where id = $1', [amaan.id])).name);
+    const g = await asma('/api/leads');
+    assert.ok(g.sourcers.some((x) => x.id === anas.id) && g.partners.some((x) => x.id === cpRow.id), 'the form lists sourcing managers and partners');
+    // a clashed partner is noted, not made the owner
+    const c2 = await asma('/api/leads', { action: 'walkin', name: 'Zubair K', phone: '9820081002', projectId: sig.id, source: 'clashed_cp', cpFirm: 'Harbour View Realty', cpName: 'Imran', cpPhone: '9820055667' });
+    assert.equal(c2.ok, true, c2.error);
+    l = await db.one('select * from mkt_leads where id = $1', [c2.id]); assert.equal(l.visit_source, 'clashed_cp'); assert.equal(l.owner_cp_id, null);
+    // correct a name or number typed wrong; a number of another lead is refused
+    const e1 = await asma('/api/leads', { action: 'edit', id: w.id, name: 'Sara Ali Khan', phone: '98200 81009' });
+    assert.equal(e1.changed, true, e1.error);
+    l = await db.one('select name, phone from mkt_leads where id = $1', [w.id]); assert.equal(l.name, 'Sara Ali Khan'); assert.equal(l.phone, '9820081009');
+    assert.equal((await asma('/api/leads', { action: 'edit', id: w.id, phone: '9820081002' })).status, 409, 'number already another lead');
+    assert.ok(await db.one("select 1 from audit_log where action = 'lead-edit' and entity_id = $1", [String(w.id)]));
+    // sourcing edits a partner; the list shows who added it
+    const ed = await fahad('/api/sourcing', { action: 'partner.edit', cpId: cpRow.id, name: 'Harbour View Realty LLP', contactPerson: 'Imran Shaikh', phone: '9820055667', officeArea: 'Andheri West', reason: 'firm renamed' });
+    assert.equal(ed.ok, true, ed.error); assert.deepEqual(ed.changed.sort(), ['name', 'office_area']);
+    const src = await anas('/api/sourcing');
+    const pr = src.partners.find((x) => x.id === cpRow.id); assert.equal(pr.name, 'Harbour View Realty LLP'); assert.ok(pr.added_by);
+    assert.ok(src.managers.some((x) => x.id === fahad.id));
+    const other = await db.one("insert into channel_partners (name, name_key, phone) values ('Sea Breeze Homes', 'seabreezehomes', '9820055600') returning id");
+    assert.equal((await fahad('/api/sourcing', { action: 'partner.edit', cpId: other.id, name: 'Harbour View Realty LLP', contactPerson: 'X', phone: '9820055601' })).status, 409, 'cannot take another firm\'s name');
+    // IBM: the partner at our site office, no location needed, office not saved; met by another sourcing manager
+    const ibm = await anas('/api/sourcing', { action: 'visit', meeting: 'ibm', smId: fahad.id, cpId: other.id, personName: 'Joseph', purpose: 'launch' });
+    assert.equal(ibm.ok, true, ibm.error); assert.equal(ibm.meeting, 'ibm');
+    assert.equal((await db.one('select office_lat from channel_partners where id = $1', [other.id])).office_lat, null, 'office not saved from our site');
+    const vv = await db.one('select meeting, sm_id, user_id from cp_visits where id = $1', [ibm.id]); assert.equal(vv.meeting, 'ibm'); assert.equal(vv.sm_id, fahad.id); assert.equal(vv.user_id, anas.id);
+    assert.ok((await fahad('/api/sourcing')).visits.some((x) => x.id === ibm.id && x.sm_name === 'fahad5'), 'the sourcing manager sees the visit as theirs');
+    assert.equal((await anas('/api/sourcing', { action: 'visit', meeting: 'obm', cpId: other.id, personName: 'Joseph', purpose: 'launch' })).status, 400, 'OBM needs the location');
+    // call sheets: Dream Aspire is there; sourcing sees the project list and uploads numbers, but no Lookup, Overview or Partners
+    const asp = await db.one("select id from projects where code = 'ASPIRE'");
+    // the migration adds it on the live database (where Dream Aspire exists before it runs); here the project comes later
+    if (asp) await db.q("insert into tm_projects (name, project_id, status) select 'Dream Aspire, Lokhandwala', $1, 'calling' where not exists (select 1 from tm_projects where project_id = $1)", [asp.id]);
+    if (asp) assert.ok((await anas('/api/tm?projects=1')).rows.some((r) => r.project_id === asp.id), 'Dream Aspire for call sheets');
+    assert.equal((await anas('/api/tm?lookup=9820081001')).status, 403, 'no Lookup for sourcing');
+    assert.equal((await anas('/api/tm?overview=1')).status, 403);
+    assert.equal((await anas('/api/tm?partners=1')).status, 403);
+    const tpid = (await anas('/api/tm?projects=1')).rows.find((r) => !r.history).id;
+    const up = await anas('/api/tm', { action: 'import', projectId: tpid, rows: [{ mobile: '9820077001', name: 'A' }, { mobile: '9820077002', name: 'B' }] });
+    assert.equal(up.added, 2, up.error);
+    assert.equal((await anas('/api/tm', { action: 'import-clear', projectId: tpid })).status, 403, 'only management clears numbers');
+  });
+
   console.log(`\n${n} pre-sales & sales checks passed.`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

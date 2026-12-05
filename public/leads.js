@@ -7,7 +7,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const e = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const S = { d: null, tab: null, proj: 'all', q: '', main: null, who: 'all', src: null, stab: null };
-  const SRC = { ivr: 'IVR call', website: 'Website', instagram: 'Instagram', facebook: 'Facebook', meta_ads: 'Meta ad form', google_ads: 'Google Ads', whatsapp: 'WhatsApp', '99acres': '99acres', magicbricks: 'MagicBricks', housing: 'Housing.com', walk_in: 'Walk-in', referral: 'Referral', channel_partner: 'Channel partner', telecalling: 'Telecalling', hoarding: 'Hoarding', event: 'Event', youtube: 'YouTube', other: 'Other' };
+  const SRC = { clashed_cp: 'Clashed channel partner', chatbot: 'Chatbot', google: 'Google', ivr: 'IVR call', website: 'Website', instagram: 'Instagram', facebook: 'Facebook', meta_ads: 'Meta ad form', google_ads: 'Google Ads', whatsapp: 'WhatsApp', '99acres': '99acres', magicbricks: 'MagicBricks', housing: 'Housing.com', walk_in: 'Walk-in', referral: 'Referral', channel_partner: 'Channel partner', telecalling: 'Telecalling', hoarding: 'Hoarding', event: 'Event', youtube: 'YouTube', other: 'Other' };
   const BHK = ['1 BHK', '2 BHK', '3 BHK', '4 BHK or more', 'Shop', 'Office', 'Not sure'];
   const PURPOSE = ['Own use', 'Investment', 'Both'];
   const WHEN = ['Right away', 'Within 3 months', '3 to 6 months', '6 to 12 months', 'Just looking'];
@@ -138,7 +138,8 @@
     p.innerHTML = `<div class="sheet">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><h2>${e(l.name || l.phone || l.email)}</h2>
         <div style="color:var(--mut);font-size:13px">${e(l.phone || '')}${l.email ? ' · ' + e(l.email) : ''}<br>${e((l.sources && l.sources.length ? l.sources : [l.source]).map((s) => SRC[s] || s).join(', '))} · came in ${when(l.created_at)}${l.first_contact_at ? ` · first called ${when(l.first_contact_at)}` : ' · <b style="color:var(--bad)">not called yet</b>'}${l.handed_name ? `<br>With ${e(l.handed_name)} since ${when(l.handed_at)}` : l.assigned_name ? `<br>${e(l.assigned_name)} calls this lead` : ''}</div></div>
-        <button class="btn" data-close>Close</button></div>
+        <div style="display:flex;gap:6px;flex-shrink:0">${me.all || l.created_by === me.id || l.assigned_to === me.id || l.handed_to === me.id ? '<button class="btn" id="ledit">Edit name / number</button>' : ''}<button class="btn" data-close>Close</button></div></div>
+      ${l.visit_source || l.visit_cp_firm || l.sourcing_name || l.closing_name ? `<div class="box" style="margin-top:10px"><h3>Site visit</h3><div style="font-size:13.5px;line-height:1.6">${l.visit_source ? `Source: <b>${e(SRC[l.visit_source] || l.visit_source)}</b><br>` : ''}${l.visit_cp_firm ? `Channel partner: <b>${e(l.visit_cp_firm)}</b> · ${e(l.visit_cp_name || '')}${l.visit_cp_phone ? ' · <a href="tel:' + e(l.visit_cp_phone) + '">' + e(l.visit_cp_phone) + '</a>' : ''}<br>` : ''}${l.sourcing_name ? `Sourcing manager: <b>${e(l.sourcing_name)}</b><br>` : ''}${l.closing_name ? `Closing manager: <b>${e(l.closing_name)}</b>` : ''}</div></div>` : ''}
       ${l.phone ? `<div style="display:flex;gap:8px;margin:12px 0 0"><a class="btn pri" href="tel:+91${e(l.phone)}" style="flex:1;text-align:center">📞 Call</a><a class="btn" href="https://wa.me/91${e(l.phone)}" target="_blank" rel="noopener" style="flex:1;text-align:center">💬 WhatsApp</a></div>` : ''}
       <form id="call">
       <div class="box"><h3>What they told you</h3><div class="grid2">
@@ -175,6 +176,20 @@
         ${j.ivr.length ? `<details style="margin-top:6px" class="calls"><summary style="cursor:pointer;color:var(--mut);font-size:13px">Their calls to our IVR (${j.ivr.length})</summary>${j.ivr.map((c) => `<div class="t" style="font-size:13px;margin:4px 0">${when(c.called_at)} · ${e(c.status || '')}${c.duration ? ` · ${c.duration}s` : ''}${c.recording_url ? ` · <a href="${e(c.recording_url)}" target="_blank" rel="noopener">recording</a>` : ''}</div>`).join('')}</details>` : ''}
       </div></div>`;
     document.body.appendChild(p);
+    // correct a name or mobile typed wrong (5 Dec 2026)
+    if (p.querySelector('#ledit')) p.querySelector('#ledit').onclick = () => {
+      const q2 = document.createElement('div'); q2.className = 'panel';
+      q2.innerHTML = `<div class="sheet" style="max-width:420px"><div style="display:flex;justify-content:space-between"><h2>Edit name / number</h2><button class="btn" data-close>Close</button></div>
+        <form id="lef" class="box"><div><label>Name</label><input name="name" value="${e(l.name || '')}" maxlength="120"></div><div style="margin-top:8px"><label>Mobile</label><input name="phone" inputmode="tel" value="${e(l.phone || '')}" maxlength="14"></div>
+        <div class="err" id="leerr"></div><button class="btn pri" style="margin-top:10px;width:100%">Save</button></form></div>`;
+      document.body.appendChild(q2);
+      q2.addEventListener('click', (ev) => { if (ev.target === q2 || ev.target.closest('[data-close]')) q2.remove(); });
+      q2.querySelector('#lef').onsubmit = async (ev) => {
+        ev.preventDefault(); const v = Object.fromEntries(new FormData(ev.target));
+        try { const r = await api({ action: 'edit', id: l.id, name: v.name, phone: v.phone }); q2.remove(); p.remove(); toast(r.changed ? 'Corrected.' : 'Nothing was changed.'); await load(); openLead(l.id); }
+        catch (x) { q2.querySelector('#leerr').textContent = x.message; }
+      };
+    };
     const close = () => p.remove();
     p.addEventListener('click', (ev) => { if (ev.target === p || ev.target.closest('[data-close]')) close(); });
     let out = null;
@@ -315,6 +330,9 @@
     };
   }
 
+  // where a site visitor came from, in the order the GRE uses (Rafi Sir, 5 Dec 2026)
+  const VSRC = [['channel_partner', 'Channel partner'], ['clashed_cp', 'Clashed channel partner'], ['housing', 'Housing.com'], ['ivr', 'IVR'], ['referral', 'Referral'], ['website', 'Website'], ['chatbot', 'Chatbot'],
+    ['google', 'Google'], ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['hoarding', 'Hoarding'], ['walk_in', 'Direct walk-in'], ['magicbricks', 'MagicBricks'], ['99acres', '99acres'], ['other', 'Other']];
   function walkIn() {
     const me = S.d.me, sales = S.d.people.filter((p) => p.role === 'sales');
     const p = document.createElement('div'); p.className = 'panel';
@@ -328,15 +346,30 @@
         <div><label>Budget</label><input name="budget" placeholder="e.g. 1.5 – 2 Cr"></div>
         <div><label>Buying for</label><select name="purpose"><option value="">—</option>${PURPOSE.map((o) => `<option>${o}</option>`).join('')}</select></div>
         <div><label>Lives in (area)</label><input name="area"></div>
-        ${me.all ? `<div><label>${me.sells ? 'Met by' : 'Sales person who meets them'}</label><select name="to">${me.sells ? '' : '<option value="">Whoever\'s turn it is</option>'}${sales.map((x) => `<option value="${x.id}">${e(x.name)}</option>`).join('')}${me.sells ? `<option value="${me.id}">Me</option>` : ''}</select></div>` : ''}
+        </div></div>
+        <div class="box"><h3>How they came</h3><div class="grid2">
+        <div><label>Source</label><select name="source" required><option value="">Choose</option>${VSRC.map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+        <div></div>
+        <div data-cpf hidden><label>CP firm name</label><input name="cpFirm" list="wlcp" autocomplete="off" maxlength="160"><datalist id="wlcp">${(S.d.partners || []).map((x) => `<option value="${e(x.name)}">`).join('')}</datalist></div>
+        <div data-cpf hidden><label>CP name</label><input name="cpName" maxlength="120"></div>
+        <div data-cpf hidden><label>CP mobile</label><input name="cpPhone" inputmode="tel" maxlength="14"></div>
+        <div data-cpf hidden></div>
+        <div><label>Sourcing manager</label><select name="sourcingBy"><option value="">None</option>${(S.d.sourcers || []).map((x) => `<option value="${x.id}">${e(x.name)}</option>`).join('')}</select></div>
+        ${me.all ? `<div><label>${me.sells ? 'Closing manager (met by)' : 'Closing manager'}</label><select name="to">${me.sells ? '' : '<option value="">Whoever\'s turn it is</option>'}${sales.map((x) => `<option value="${x.id}">${e(x.name)}</option>`).join('')}${me.sells ? `<option value="${me.id}">Me</option>` : ''}</select></div>` : ''}
         </div><div class="f"><label>What they want</label><textarea name="note" rows="2"></textarea></div><div class="err" id="werr"></div>
         <button class="btn pri" style="margin-top:10px;width:100%">Add the walk-in</button></div></form></div>`;
     document.body.appendChild(p);
     p.addEventListener('click', (ev) => { if (ev.target === p || ev.target.closest('[data-close]')) p.remove(); });
+    const wf = $('#wl', p), cpOn = () => ['channel_partner', 'clashed_cp'].includes(wf.source.value);
+    const cpShow = () => { p.querySelectorAll('[data-cpf]').forEach((x) => { x.hidden = !cpOn(); }); ['cpFirm', 'cpName', 'cpPhone'].forEach((n) => { wf[n].required = cpOn(); }); };
+    wf.source.onchange = cpShow; cpShow();
+    // a firm picked from the list fills in its person and mobile
+    wf.cpFirm.onchange = () => { const c = (S.d.partners || []).find((x) => x.name.toLowerCase() === wf.cpFirm.value.trim().toLowerCase()); if (c) { if (!wf.cpName.value) wf.cpName.value = c.contact_person || ''; if (!wf.cpPhone.value) wf.cpPhone.value = c.phone || ''; } };
     $('#wl', p).onsubmit = async (ev) => {
       ev.preventDefault(); const v = Object.fromEntries(new FormData(ev.target));
       try {
         const r = await api({ action: 'walkin', name: v.name, phone: v.phone, email: v.email, projectId: v.projectId || null, note: v.note, to: v.to ? +v.to : undefined,
+          source: v.source, cpFirm: v.cpFirm, cpName: v.cpName, cpPhone: v.cpPhone, sourcingBy: v.sourcingBy ? +v.sourcingBy : null,
           qualify: { bhk: v.bhk, budget: v.budget, purpose: v.purpose, area: v.area } });
         p.remove(); toast(r.kept ? `Already a customer of ${r.with}: the visit is noted on their lead.` : r.duplicate ? 'Already a lead: moved to sales with the visit done.' : 'Walk-in added.');
         await load(); openLead(r.id);

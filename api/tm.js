@@ -83,6 +83,14 @@ const staff = route({
         from tm_callers c order by c.active desc, c.name`);
       return res.json({ rows: rows.map((r) => ({ ...r, joined_on: TM.iso(r.joined_on) })) });
     }
+    // the project list for making call sheets and uploading numbers: the sourcing managers too (tm.sheets, 5 Dec 2026)
+    if (Q.projects) {
+      const u0 = await who(req, res, [...VIEW, 'tm.sheets']); if (!u0) return;
+      if (!has(u0, 'tm.view') && !has(u0, 'tm.manage')) {
+      const rows = await db.q(`select p.id, p.name, p.status, p.history, p.project_id, pr.name as erp_project from tm_projects p left join projects pr on pr.id = p.project_id order by p.history, p.id desc`);
+      return res.json({ rows, erpProjects: [] });
+      }
+    }
     if (!(await who(req, res, VIEW))) return;
     if (Q.overview) {
       const pid = intOr(Q.project);
@@ -139,7 +147,7 @@ const staff = route({
       await audit.record(db.q, { user: u, action: 'tm-sheet-scan', entity: 'tm-sheet', entityId: s.id, after: { read: r.rows.length, pages: (b.files || []).length } });
       return res.json(r);
     }
-    const u = await who(req, res, a === 'caller-save' ? CALLERS : a === 'sheets-make' || a === 'sheet-cancel' ? SHEETS : MANAGE); if (!u) return;
+    const u = await who(req, res, a === 'caller-save' ? CALLERS : ['sheets-make', 'sheet-cancel', 'parse', 'import'].includes(a) ? SHEETS : MANAGE); if (!u) return; // sourcing uploads numbers too (5 Dec 2026)
     if (a === 'campaign-preview') return res.json(await require('../lib/tm-campaigns').preview({ projectId: intOr(b.projectId), kind: b.kind, filters: b.filters }));
     if (a === 'campaign-save') {
       const r = await require('../lib/tm-campaigns').save(u, { ...b, id: intOr(b.id) });

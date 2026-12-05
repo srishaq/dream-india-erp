@@ -8,7 +8,10 @@
 //   handover {id, to, visitDate?, note?}            add {name?, phone, email?, projectId?, source?, note?}
 //   assign   {id, to}  (leads.all: give a lead to someone else)
 //   handover {..., to: 'auto' (the sales person whose turn it is), reason: visit | info | costsheet}
-//   walkin   {name, phone, email?, projectId?, note?, qualify?, to?}  a walk-in goes straight to the sales person who met them
+//   walkin   {name, phone, email?, projectId?, note?, qualify?, to?, source, cpFirm?, cpName?, cpPhone?, sourcingBy?}  a walk-in goes
+//            straight to the sales person who met them (the closing manager); 5 Dec 2026: where they came from, the channel
+//            partner who brought them and the sourcing manager at the visit
+//   edit     {id, name, phone}  correct a lead's name or mobile (a typing mistake), kept in the audit log
 //   sendback {id, note}   sales gives a lead back to pre-sales        offer.email {id, offerId}  the cost sheet to the customer
 // Three tabs on the page: Pre-sales, Sales and Sourcing (api/sourcing.js); each login opens on its own.
 const db = require('../lib/db');
@@ -54,6 +57,10 @@ const OUTCOMES = {
   booked: 'Booked',
   not_interested: 'Not interested',
 };
+const { SRCNAME } = require('../lib/mkt-leads');
+// where a site visitor came from, as the GRE records it (Rafi Sir, 5 Dec 2026)
+const VISIT_SRC = ['channel_partner', 'clashed_cp', 'housing', 'ivr', 'referral', 'website', 'chatbot', 'google', 'facebook', 'instagram', 'hoarding', 'walk_in', 'magicbricks', '99acres', 'other'];
+const CP_SRC = ['channel_partner', 'clashed_cp'];
 const QUALIFY = { budget: 120, bhk: 40, purpose: 40, timeline: 60, area: 120, project: 80 };
 
 // a lead this login may see: everyone with leads.all; others only what is theirs (assigned or handed to them)
@@ -102,8 +109,9 @@ async function summary(u) {
 }
 
 async function lead(u, id) {
-  return db.one(`select l.*, array_to_json(l.sources) as sources, p.name as project, a.name as assigned_name, h.name as handed_name from mkt_leads l left join projects p on p.id = l.project_id
-      left join users a on a.id = l.assigned_to left join users h on h.id = l.handed_to where l.id = $1 and ${mine(u, 2)} and ${projOk(u)}`, canAll(u) ? [id] : [id, u.id]);
+  return db.one(`select l.*, array_to_json(l.sources) as sources, p.name as project, a.name as assigned_name, h.name as handed_name, sb.name as sourcing_name, cb.name as closing_name
+      from mkt_leads l left join projects p on p.id = l.project_id
+      left join users a on a.id = l.assigned_to left join users h on h.id = l.handed_to left join users sb on sb.id = l.sourcing_by left join users cb on cb.id = l.closing_by where l.id = $1 and ${mine(u, 2)} and ${projOk(u)}`, canAll(u) ? [id] : [id, u.id]);
 }
 
 async function event(leadId, u, kind, { outcome = null, note = null, data = null } = {}) {
@@ -131,12 +139,14 @@ module.exports = route({
     }
     const projects = (await db.q('select id, name, code from projects where active order by name')).filter((p) => u.projects.includes(p.id));
     const people = await db.q("select id, name, role from users where not disabled and role in ('presales', 'sales') order by name");
+    const sourcers = await db.q("select id, name from users where not disabled and (role = 'sourcing' or 'sourcing.work' = any(extra_perms) or 'sourcing.all' = any(extra_perms)) order by name");
+    const partners = has(u, 'leads.walkin') || has(u, 'booking.create') ? await db.q('select id, name, contact_person, phone from channel_partners where merged_into is null and active and not is_reference order by name') : [];
     const may = await O.mayApprove(u), set = await O.settings();
     const approvals = may ? await db.q(`select o.id, o.lead_id, o.discount, o.discount_pct, o.av, o.client_ask, o.created_at, u.unit_no, p.name as project, l.name as lead_name, l.phone, c.name as by_name
         from mkt_offers o join units u on u.id = o.unit_id join projects p on p.id = u.project_id join mkt_leads l on l.id = o.lead_id left join users c on c.id = o.created_by
         where o.status = 'pending' order by o.id`) : [];
     return res.json({ me: { id: u.id, name: u.name, all: canAll(u), role: u.role, approver: may, sells: has(u, 'booking.create'), walkin: has(u, 'leads.walkin') || has(u, 'booking.create'), tabs: tabsFor(u) }, today: istToday(), leads: await list(u), summary: await summary(u),
-      projects, people, outcomes: OUTCOMES, reasons: REASONS, approvals, sales: { limitPct: set.limitPct, holdHours: set.holdHours } });
+      projects, people, sourcers, partners, outcomes: OUTCOMES, reasons: REASONS, approvals, sales: { limitPct: set.limitPct, holdHours: set.holdHours } });
   },
 
   POST: async (req, res, d) => {
@@ -176,7 +186,22 @@ module.exports = route({
       const qualify = {};
       for (const [k, max] of Object.entries(QUALIFY)) if (d.qualify && d.qualify[k] != null) { const val = str(d.qualify[k], max); if (val) qualify[k] = val; }
       const note = str(d.note, 500) || null;
-      const r = await L.add({ name: str(d.name, 120), phone: d.phone, email: str(d.email, 160), source: 'walk_in', projectId, note, by: u.id, welcome: d.welcome !== false, status: 'visit', visit: true });
+      // where they came from; a channel partner's visit needs the firm, the person and the mobile
+      const source = VISIT_SRC.includes(d.source) ? d.source : d.source ? null : 'walk_in';
+      if (!source) throw fail(400, 'Choose where the customer came from.');
+      let cp = null, cpFirm = null, cpName = null, cpPhone = null;
+      if (CP_SRC.includes(source)) {
+        cpFirm = str(d.cpFirm, 160); cpName = str(d.cpName, 120); cpPhone = String(d.cpPhone || '').replace(/\D/g, '').slice(-10);
+        if (!cpFirm) throw fail(400, 'Write the channel partner\'s firm name.');
+        if (!cpName) throw fail(400, 'Write the name of the channel partner who came.');
+        if (!/^[6-9]\d{9}$/.test(cpPhone)) throw fail(400, 'Give the channel partner\'s 10-digit mobile.');
+        const { keyOf } = require('../lib/cp');
+        cp = await db.one('select coalesce(merged_into, id) as id from channel_partners where name_key = $1', [keyOf(cpFirm)])
+          || await db.one("select id from channel_partners where merged_into is null and right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) = $1 limit 1", [cpPhone]);
+      }
+      let sourcingBy = intOr(d.sourcingBy) || null;
+      if (sourcingBy && !(await db.one("select id from users where id = $1 and not disabled and (role = 'sourcing' or 'sourcing.work' = any(extra_perms) or 'sourcing.all' = any(extra_perms))", [sourcingBy]))) throw fail(400, 'Choose the sourcing manager.');
+      const r = await L.add({ name: str(d.name, 120), phone: d.phone, email: str(d.email, 160), source, projectId, note, by: u.id, welcome: d.welcome !== false, status: 'visit', visit: true });
       const cur = await db.one('select l.handed_to, h.name as handed_name, l.status from mkt_leads l left join users h on h.id = l.handed_to where l.id = $1', [r.id]);
       // a buyer already with another sales person stays theirs: the visit is noted on the lead
       const keep = cur.handed_to && cur.handed_to !== to.id && cur.status !== 'lost';
@@ -188,12 +213,38 @@ module.exports = route({
           handover_reason = case when $6 then handover_reason else 'walkin' end,
           note = concat_ws(E'\\n', note, $9::text) where id = $1`,
         [r.id, istToday(), JSON.stringify(qualify), addDays(istToday(), 1), projectId, !!keep, to.id, u.id, `${fmtAt(new Date())} ${u.name}: walk-in at the site, met ${to.name}${note ? ' — ' + note : ''}`]);
-      await event(r.id, u, 'call', { outcome: 'visit_done', note: `Walk-in: met ${to.name}${note ? '. ' + note : ''}`, data: { walkin: true, to: to.id } });
-      await log(r.duplicate ? 'walkin-again' : 'walkin', r.id, { to: to.id, keep: !!keep });
+      // the visit's own details: source, the partner who brought them, the sourcing and closing managers
+      await db.q(`update mkt_leads set visit_source = $2, visit_cp_firm = $3, visit_cp_name = $4, visit_cp_phone = $5, sourcing_by = coalesce($6, sourcing_by), closing_by = $7,
+          owner_cp_id = case when $8::int is not null then $8 else owner_cp_id end, visit_via = case when $8::int is not null then 'partner' when $2 not in ('channel_partner', 'clashed_cp') and visit_via is null then 'direct' else visit_via end,
+          owner_set_at = case when $8::int is not null then now() else owner_set_at end,
+          sources = case when $2 = any(sources) then sources else array_append(sources, $2) end where id = $1`,
+        [r.id, source, cpFirm, cpName, cpPhone, sourcingBy, keep ? cur.handed_to : to.id, source === 'channel_partner' && cp ? cp.id : null]);
+      const sb = sourcingBy ? await db.one('select name from users where id = $1', [sourcingBy]) : null;
+      const how = [SRCNAME[source] || source, cpFirm ? `${cpFirm} (${cpName}, ${cpPhone})` : null, sb ? 'sourcing: ' + sb.name : null].filter(Boolean).join(' · ');
+      await event(r.id, u, 'call', { outcome: 'visit_done', note: `Walk-in: met ${to.name} · ${how}${source === 'clashed_cp' ? ' · clash: check whose client this is' : ''}${note ? '. ' + note : ''}`, data: { walkin: true, to: to.id, source, cpId: cp ? cp.id : null, sourcingBy } });
+      await log(r.duplicate ? 'walkin-again' : 'walkin', r.id, { to: to.id, keep: !!keep, source, cpFirm, cpName, cpPhone, cpId: cp ? cp.id : null, sourcingBy });
       return res.json({ ok: true, id: r.id, duplicate: !!r.duplicate, with: keep ? cur.handed_name : to.name, kept: !!keep });
     }
 
     const l = await lead(u, intOr(d.id)); if (!l) throw fail(404, 'That lead is not there, or it is not yours.');
+
+    // Rafi Sir, 5 Dec 2026: correct a name or mobile typed wrong (the GRE, the lead's own person, or a manager)
+    if (a === 'edit') {
+      if (!(canAll(u) || l.created_by === u.id || l.assigned_to === u.id || l.handed_to === u.id)) throw fail(403, 'Only the person who added this lead, or a manager, can correct it.');
+      const name = str(d.name, 120) || null;
+      let phone = l.phone;
+      if (d.phone != null && String(d.phone).trim() !== '') {
+        phone = String(d.phone).replace(/\D/g, '').slice(-10);
+        if (!/^[6-9]\d{9}$/.test(phone)) throw fail(400, 'Give a 10-digit mobile number.');
+        const other = phone !== l.phone ? await db.one('select id, name from mkt_leads where phone = $1 and id <> $2', [phone, l.id]) : null;
+        if (other) throw fail(409, `This mobile is already the lead of ${other.name || 'another customer'} (L-${other.id}). Open that lead instead.`);
+      }
+      if (name === (l.name || null) && phone === l.phone) return res.json({ ok: true, changed: false });
+      await db.q('update mkt_leads set name = $2, phone = $3, updated_at = now() where id = $1', [l.id, name, phone]);
+      await event(l.id, u, 'note', { note: `Corrected: ${name !== (l.name || null) ? `name "${l.name || '—'}" → "${name || '—'}"` : ''}${name !== (l.name || null) && phone !== l.phone ? ', ' : ''}${phone !== l.phone ? `mobile ${l.phone || '—'} → ${phone}` : ''}` });
+      await audit.record(db.q, { user: u, action: 'lead-edit', entity: 'mkt-lead', entityId: l.id, before: { name: l.name, phone: l.phone }, after: { name, phone } });
+      return res.json({ ok: true, changed: true });
+    }
 
     if (a === 'log') {
       const outcome = OUTCOMES[d.outcome] ? d.outcome : null; if (!outcome) throw fail(400, 'Choose how the call went.');

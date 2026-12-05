@@ -19,7 +19,7 @@ const { has } = require('../lib/roles');
 const { route, fail, str, intOr } = require('../lib/http');
 
 const NETWORKS = ['instagram', 'facebook', 'youtube', 'linkedin', 'website', 'whatsapp', 'google'];
-const SOURCES = ['instagram', 'facebook', 'meta_ads', 'google_ads', 'youtube', 'website', 'whatsapp', 'ivr', '99acres', 'magicbricks', 'housing', 'walk_in', 'referral', 'channel_partner', 'telecalling', 'hoarding', 'event', 'other'];
+const SOURCES = ['instagram', 'facebook', 'meta_ads', 'google_ads', 'youtube', 'website', 'whatsapp', 'ivr', '99acres', 'magicbricks', 'housing', 'walk_in', 'referral', 'channel_partner', 'clashed_cp', 'chatbot', 'google', 'telecalling', 'hoarding', 'event', 'other'];
 const KINDS = ['post', 'reel', 'story', 'video', 'carousel', 'ad', 'brochure', 'email', 'other'];
 const STATUSES = ['idea', 'draft', 'review', 'approved', 'scheduled', 'published'];
 const LEAD_ST = ['new', 'contacted', 'visit', 'booked', 'lost'];
@@ -575,7 +575,7 @@ const PLAN_CH = [['meta_ads', 'Meta ads (Facebook & Instagram)'], ['google_ads',
   ['website', 'Website'], ['ivr', 'IVR number'], ['whatsapp', 'WhatsApp'], ['social', 'Social media (organic)'], ['agency', 'Agency, shoots & production'], ['site', 'Site branding & sales office'],
   ['referral', 'Referrals'], ['walk_in', 'Walk-ins'], ['other', 'Other']];
 const SRC_CH = { meta_ads: 'meta_ads', instagram: 'social', facebook: 'social', youtube: 'social', google_ads: 'google_ads', website: 'website', whatsapp: 'whatsapp', ivr: 'ivr', '99acres': 'portals', magicbricks: 'portals', housing: 'portals',
-  walk_in: 'walk_in', referral: 'referral', channel_partner: 'channel_partner', telecalling: 'telemarketing', hoarding: 'hoarding', event: 'event', other: 'other' };
+  walk_in: 'walk_in', referral: 'referral', channel_partner: 'channel_partner', clashed_cp: 'channel_partner', chatbot: 'website', google: 'google_ads', telecalling: 'telemarketing', hoarding: 'hoarding', event: 'event', other: 'other' };
 const KIND_CH = { hoarding: 'hoarding', newspaper: 'newspaper', portal: 'portals', event: 'event', agency: 'agency', shoot: 'agency', influencer: 'social', print: 'print', radio: 'radio', digital: 'other', site: 'site', other: 'other' };
 async function planOf(scope) {
   const key = pid(scope) ? String(pid(scope)) : 'company';

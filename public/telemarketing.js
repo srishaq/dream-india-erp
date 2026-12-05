@@ -41,7 +41,7 @@
     const all = [
       ['overview', 'Overview', can('tm.view') || can('tm.manage')], ['reports', 'Reports', can('tm.view') || can('tm.manage') || can('mgmt.view')], ['partners', 'Partners', can('tm.view') || can('tm.manage')],
       ['launches', 'Projects', can('tm.view') || can('tm.manage')], ['sheets', 'Call sheets', can('tm.view') || can('tm.manage') || can('tm.entry') || can('tm.sheets')], ['campaigns', 'SMS & AI calls', can('tm.view') || can('tm.manage')], ['lookup', 'Lookup', can('tm.view') || can('tm.manage')],
-      ['callers', 'Telecallers', can('tm.view') || can('tm.manage') || can('tm.callers')], ['import', 'Earlier numbers', can('tm.manage')], ['settings', 'Settings', can('tm.manage')],
+      ['callers', 'Telecallers', can('tm.view') || can('tm.manage') || can('tm.callers')], ['import', can('tm.manage') ? 'Earlier numbers' : 'Upload numbers', can('tm.manage') || can('tm.sheets')], ['settings', 'Settings', can('tm.manage')],
     ].filter((t) => t[2]);
     if (!all.length) return [['sheets', 'Call sheets', true]];
     if (!all.some((t) => t[0] === tab)) tab = all[0][0];
@@ -445,12 +445,13 @@
   };
   async function importTab() {
     const pr = await C.api('/api/tm?projects=1');
-    body(`<div class="panel"><h2>Import numbers we already called</h2>
-      <p class="muted">Numbers from earlier telecalling (for example the Dream Signature sheets). They are kept with their remarks; partners uploading the same number are told it is already in the Dream India database, and the numbers can be put on call sheets again.</p>
-      <div class="row"><div><label>Put them under</label><select id="tmIP">${projOpts(pr.rows.filter((p) => p.history), '')}${projOpts(pr.rows.filter((p) => !p.history), '')}</select></div><div><label>File (.xlsx or .csv)</label><input type="file" id="tmIF" accept=".xlsx,.csv,.txt"></div></div>
+    const mg = can('tm.manage'); // the sourcing managers upload numbers to call too (5 Dec 2026); only management clears them
+    body(`<div class="panel"><h2>${mg ? 'Import numbers we already called' : 'Upload numbers to call'}</h2>
+      <p class="muted">${mg ? 'Numbers from earlier telecalling (for example the Dream Signature sheets). They are kept with their remarks; partners uploading the same number are told it is already in the Dream India database, and the numbers can be put on call sheets again.' : 'Choose the project and the file (Excel or CSV) with the numbers. They then come up on the call sheets for that project. A number already in the ERP is not added twice.'}</p>
+      <div class="row"><div><label>Put them under</label><select id="tmIP">${mg ? projOpts(pr.rows.filter((p) => p.history), '') + projOpts(pr.rows.filter((p) => !p.history), '') : projOpts(pr.rows.filter((p) => !p.history), '') + projOpts(pr.rows.filter((p) => p.history), '')}</select></div><div><label>File (.xlsx or .csv)</label><input type="file" id="tmIF" accept=".xlsx,.csv,.txt"></div></div>
       <div id="tmIM"></div>
-      <p class="small muted" style="margin-top:14px">Imported with the wrong columns? <a href="#" id="tmIClear">Remove the earlier numbers of the chosen project</a> (only numbers not yet put on a call sheet), then import again.</p></div>`);
-    $('#tmIClear').onclick = async (e) => {
+      ${mg ? '<p class="small muted" style="margin-top:14px">Imported with the wrong columns? <a href="#" id="tmIClear">Remove the earlier numbers of the chosen project</a> (only numbers not yet put on a call sheet), then import again.</p>' : ''}</div>`);
+    if ($('#tmIClear')) $('#tmIClear').onclick = async (e) => {
       e.preventDefault();
       const sel = $('#tmIP'), name = sel.options[sel.selectedIndex].text;
       if (!confirm(`Remove the earlier numbers imported under "${name}" that have not been put on a call sheet? You can import the file again after this.`)) return;
