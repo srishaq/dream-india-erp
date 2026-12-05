@@ -30,15 +30,20 @@ const KINDS = {
   tenant: ['Agreement (signed)', 'KYC: PAN, Aadhaar, photo', 'Rent receipt', 'Eligibility / annexure papers', 'Other'],
   cp: ['CP bill / invoice', 'Agreement with the partner', 'PAN / GST / RERA certificate', 'Payment advice', 'Other'],
   project: require('../lib/project-docs').SECTIONS, // a project's own papers (lib/project-docs.js)
+  // filed tax returns of the company whose books are open (CA / Tax page, 5 Dec 2026)
+  tax: ['Income tax return (ITR)', 'GST return (GSTR-1 / GSTR-3B)', 'GST annual return (GSTR-9 / 9C)', 'TDS return (24Q / 26Q / 27Q)', 'Tax audit report (3CA / 3CB / 3CD)',
+    'Tax challan / payment proof', 'Notice or order from the department', 'Other'],
 };
+// filed tax returns: the CA, Accounts and Management see them; Head Accounts, the accounts team and Management add them
+const TAX = { see: (u) => has(u, 'ca.view') || has(u, 'accounts.view') || has(u, 'mgmt.view'), add: (u) => has(u, 'accounts.enter') || has(u, 'accounts.manage') || has(u, 'mgmt.view') || u.role === 'admin' };
 // The papers every flat should have; the checklist shows which are missing.
 const CHECK = ['Booking form (signed)', 'Allotment letter (signed)', 'KYC: PAN, Aadhaar, photo', 'Agreement for sale (registered)', 'Index II / registration receipt'];
 
 // a project's own papers: Management, the Admin and Accounts see them; Management, the Admin and Head Accounts add them
 const PROJ = { see: (u) => has(u, 'mgmt.view') || has(u, 'masters.edit') || has(u, 'accounts.view'), add: (u) => has(u, 'mgmt.view') || has(u, 'masters.edit') || has(u, 'accounts.manage') };
-const canSee = (u, kind) => (kind === 'project' ? PROJ.see(u) : kind === 'tenant' ? has(u, 'accounts.view') : kind === 'cp' ? has(u, 'ledger.view') || has(u, 'accounts.view') : has(u, 'buyer.kyc'));
-const canAdd = (u, kind) => (kind === 'project' ? PROJ.add(u) : kind === 'tenant' ? has(u, 'accounts.enter') : kind === 'cp' ? has(u, 'brokerage.bill') || has(u, 'accounts.enter') : has(u, 'buyer.kyc'));
-const canRemove = (u, kind) => has(u, 'users.manage') || (kind === 'project' && has(u, 'mgmt.view')) || (kind === 'tenant' || kind === 'cp' ? has(u, 'accounts.manage') : has(u, 'booking.approve'));
+const canSee = (u, kind) => (kind === 'tax' ? TAX.see(u) : kind === 'project' ? PROJ.see(u) : kind === 'tenant' ? has(u, 'accounts.view') : kind === 'cp' ? has(u, 'ledger.view') || has(u, 'accounts.view') : has(u, 'buyer.kyc'));
+const canAdd = (u, kind) => (kind === 'tax' ? TAX.add(u) : kind === 'project' ? PROJ.add(u) : kind === 'tenant' ? has(u, 'accounts.enter') : kind === 'cp' ? has(u, 'brokerage.bill') || has(u, 'accounts.enter') : has(u, 'buyer.kyc'));
+const canRemove = (u, kind) => has(u, 'users.manage') || ((kind === 'project' || kind === 'tax') && has(u, 'mgmt.view')) || (kind === 'tax' && has(u, 'accounts.manage')) || (kind === 'tenant' || kind === 'cp' ? has(u, 'accounts.manage') : has(u, 'booking.approve'));
 const cols = 'd.id, d.owner_kind, d.booking_id, d.tenant_id, d.cp_id, d.label, d.kind, d.title, d.file_name, d.mime, d.size, d.status, d.created_at, d.ready_at, x.name as by_name';
 
 async function bookingLabel(bookingId) {
@@ -137,6 +142,13 @@ module.exports = route({
       const rows = await db.q(`select ${cols} from customer_docs d left join users x on x.id = d.uploaded_by where d.booking_id = $1 and d.status = 'ready' order by d.created_at desc`, [intOr(q.booking)]);
       return res.json({ rows, canAdd: canAdd(u, 'booking'), canRemove: canRemove(u, 'booking') });
     }
+    // filed tax returns of the company whose books are open (Prime Realtors; Dream India Builders for Aspire and Legacy)
+    if (q.tax) {
+      if (!TAX.see(u)) throw fail(403, 'Your role does not see the filed returns.');
+      const co = require('../lib/book').info().company;
+      const rows = await db.q(`select ${cols} from customer_docs d left join users x on x.id = d.uploaded_by where d.owner_kind = 'tax' and d.label = $1 and d.status = 'ready' order by d.title desc nulls last, d.kind, d.created_at desc`, [co]);
+      return res.json({ company: co, rows, kinds: KINDS.tax, canAdd: TAX.add(u), canRemove: canRemove(u, 'tax'), part: PART, max: MAX, types: TYPES });
+    }
     if (q.tenant) {
       if (!has(u, 'accounts.view')) throw fail(403, 'Your role does not see tenant documents.');
       const rows = await db.q(`select ${cols} from customer_docs d left join users x on x.id = d.uploaded_by where d.tenant_id = $1 and d.status = 'ready' order by d.created_at desc`, [intOr(q.tenant)]);
@@ -175,14 +187,18 @@ module.exports = route({
       return res.json({ ok: true });
     }
     if (b.action === 'start') {
-      const owner = b.owner === 'tenant' ? 'tenant' : b.owner === 'cp' ? 'cp' : b.owner === 'project' ? 'project' : 'booking';
+      const owner = b.owner === 'tenant' ? 'tenant' : b.owner === 'cp' ? 'cp' : b.owner === 'project' ? 'project' : b.owner === 'tax' ? 'tax' : 'booking';
       if (!canAdd(u, owner)) throw fail(403, 'Your role cannot add these documents.');
       const kind = KINDS[owner].includes(b.kind) ? b.kind : null; if (!kind) throw fail(400, 'Choose what the document is.');
       const mime = TYPES[b.mime] ? b.mime : null; if (!mime) throw fail(400, 'Upload a PDF, a photo (JPG, PNG) or a Word or Excel file.');
       const size = intOr(b.size); if (!(size > 0)) throw fail(400, 'That file is empty.'); if (size > MAX) throw fail(400, 'That file is over 40 MB. Scan it at a lower resolution, or in black and white.');
       const fileName = str(b.fileName, 160).replace(/[\\/:*?"<>|]+/g, '-') || 'document';
       let label, parent, bookingId = null, tenantId = null, cpId = null, projectId = null;
-      if (owner === 'project') {
+      if (owner === 'tax') {
+        label = require('../lib/book').info().company;
+        if (!str(b.title, 160)) throw fail(400, 'Write the year or period (e.g. AY 2024-25, or GSTR-3B Oct 2026).');
+        parent = await gd.folder(`tax:${label}`, `${label} - Filed tax returns`, 'tax-returns', 'Filed tax returns');
+      } else if (owner === 'project') {
         const pj = await db.one('select id, name from projects where id = $1', [needProject(u, intOr(b.id))]); if (!pj) throw fail(404, 'Project not found.');
         projectId = pj.id; label = pj.name;
         parent = await gd.folder(`projectdocs:${pj.id}`, `${pj.name} - Project documents`, `project:${pj.id}`, pj.name);
@@ -252,7 +268,7 @@ module.exports = route({
     }
     if (b.action === 'remove') {
       const d = await docFor(u, intOr(b.docId));
-      if (!canRemove(u, d.owner_kind)) throw fail(403, d.owner_kind === 'tenant' ? 'Only Head Accounts or the Admin can remove a tenant document.' : 'Only Head CRM or the Admin can remove a buyer document.');
+      if (!canRemove(u, d.owner_kind)) throw fail(403, d.owner_kind === 'tax' ? 'Only Head Accounts, Management or the Admin can remove a filed return.' : d.owner_kind === 'tenant' ? 'Only Head Accounts or the Admin can remove a tenant document.' : 'Only Head CRM or the Admin can remove a buyer document.');
       const reason = str(b.reason, 300); if (!reason) throw fail(400, 'Say why it is being removed.');
       await db.q("update customer_docs set status = 'removed', removed_by = $2, removed_at = now(), remove_reason = $3 where id = $1", [d.id, u.id, reason]);
       await audit.record(db.q, { user: u, action: 'remove', entity: 'customer-doc', entityId: d.id, projectId: d.project_id || null, after: { label: d.label, kind: d.kind, reason } });

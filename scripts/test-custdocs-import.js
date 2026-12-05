@@ -145,6 +145,17 @@ process.env.SIGNATURE_DOCS_FOLDER = 'crm-root';
     assert.equal((await s1(`/api/custdocs?file=${one.id}&info=1`)).status, 403);
   });
 
+  await step('Filed tax returns: kept per company (the books open), with the year; sales cannot see them', async () => {
+    const st0 = await admin('/api/custdocs', { action: 'start', owner: 'tax', id: 0, kind: 'Income tax return (ITR)', fileName: 'itr.pdf', mime: 'application/pdf', size: 4 });
+    assert.equal(st0.status, 400, 'the year is needed');
+    const st = await admin('/api/custdocs', { action: 'start', owner: 'tax', id: 0, kind: 'Income tax return (ITR)', title: 'AY 2024-25', fileName: 'itr.pdf', mime: 'application/pdf', size: 4 });
+    assert.equal(st.status, 200, st.error);
+    assert.equal((await admin('/api/custdocs', { action: 'part', docId: st.docId, index: 0, data: Buffer.from('ITR!').toString('base64') })).done, true);
+    const L = await admin('/api/custdocs?tax=1'); assert.equal(L.company, 'Prime Realtors'); assert.equal(L.rows.length, 1); assert.equal(L.rows[0].title, 'AY 2024-25');
+    const s1 = client(); await s1('/api/session', { action: 'login', username: 'sal1', password: 'pass-word-123' });
+    assert.equal((await s1('/api/custdocs?tax=1')).status, 403);
+  });
+
   await step('Only Dream Signature, and only logins that add buyer documents', async () => {
     await db.q("insert into users (username, name, role, password_hash, all_projects, must_change) values ('site', 'Site', 'site_engineer', $1, true, false)", [require('../lib/auth').hashPassword('pass-word-123')]);
     const site = client(); await site('/api/session', { action: 'login', username: 'site', password: 'pass-word-123' });

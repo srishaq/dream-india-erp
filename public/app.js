@@ -3527,9 +3527,9 @@
     if (!m.connected) { alert(m.canConnect ? 'Connect Google Drive first, on the Customer documents page.' : 'Google Drive is not connected yet. Ask the Admin to connect it on the Customer documents page.'); return; }
     const dl = dialog(`<h2>Add a document · ${esc(label)}</h2>
       <label>What is it?</label><select name="kind">${m.kinds[owner].map((k) => `<option>${esc(k)}</option>`).join('')}</select>
-      <label>Note (optional)</label><input name="title" maxlength="160" placeholder="e.g. Registered on 12 Oct, Sub-registrar Andheri 4">
+      ${owner === 'tax' ? '<label>Year or period</label><input name="title" maxlength="160" required placeholder="e.g. AY 2024-25 (FY 2023-24), or GSTR-3B October 2026">' : '<label>Note (optional)</label><input name="title" maxlength="160" placeholder="e.g. Registered on 12 Oct, Sub-registrar Andheri 4">'}
       <label>File (PDF, photo, Word or Excel, up to 40 MB)</label><input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,application/pdf,image/*">
-      <p class="small muted" id="upP">The file goes into Google Drive, in this ${owner === 'tenant' ? 'tenant' : owner === 'cp' ? 'partner' : owner === 'project' ? 'project' : 'flat'}'s folder.</p>`,
+      <p class="small muted" id="upP">The file goes into Google Drive, in this ${owner === 'tenant' ? 'tenant' : owner === 'cp' ? 'partner' : owner === 'project' ? 'project' : owner === 'tax' ? 'company' : 'flat'}'s folder.</p>`,
     async (x, f) => {
       const file = f.querySelector('[name=file]').files[0];
       if (!file) throw new Error('Choose the file.');
@@ -3847,12 +3847,28 @@
   const loadScript = (src) => new Promise((ok, no) => { if (document.querySelector(`script[data-src="${src}"]`)) return ok(); const e = document.createElement('script'); e.src = src; e.dataset.src = src; e.onload = ok; e.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(e); });
   async function caPage() {
     const body = await (await fetch('/ca-body.html', { cache: 'no-store' })).text();
-    const SECS = [['#gst', 'GST'], ['#tdsp', 'TDS payable'], ['#rera', 'RERA'], ['#cash', 'Cash flow'], ['#comp', 'Compliance'], ['#ctds', 'Customer TDS'], ['#nonrev', 'Non-revenue receipts']];
+    const SECS = [['#gst', 'GST'], ['#tdsp', 'TDS payable'], ['#rera', 'RERA'], ['#cash', 'Cash flow'], ['#comp', 'Compliance'], ['#ctds', 'Customer TDS'], ['#nonrev', 'Non-revenue receipts'], ['#filed', 'Filed returns']];
     $('#page').innerHTML = `<div class="page-head ca-head"><div><h1>CA / Tax</h1><div class="ca-meta"><span class="dot"></span><span id="asof"></span><span id="live">Loading…</span><span id="user" hidden></span></div></div>
         <div class="actions" style="margin:0;align-items:center"><label class="small" style="margin:0;display:flex;gap:6px;align-items:center">Period <select id="per" aria-label="Period" style="width:auto"></select></label><button class="ghost small" id="reload" type="button" hidden>Refresh</button></div></div>
       <div class="ca-scope"><nav class="ca-nav" aria-label="Sections">${SECS.map(([id, l], i) => `<button type="button" data-sec="${id}" class="${i ? '' : 'on'}">${l}</button>`).join('')}</nav>${body}</div>`;
     await loadScript('/drill.js'); await loadScript('/page-ca.js'); await loadScript('/rera-filing.js');
     window.CAPage(); window.ReraFiling(document.getElementById('reraFiling'));
+    filedReturns();
+  }
+  // Filed returns (Rafi Sir, 5 Dec 2026): copies of the filed ITRs, GST and TDS returns of the company whose books are open
+  async function filedReturns() {
+    const el = document.getElementById('filedList'); if (!el) return;
+    let d; try { d = await api('/api/custdocs?tax=1'); } catch (e) { el.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+    const by = {}; for (const r of d.rows) (by[r.title || 'Other'] ||= []).push(r);
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><p class="sub" style="margin:0">${esc(d.company)}: income tax returns, GST and TDS returns as filed, with their acknowledgements, kept in the ERP's Google Drive.</p>
+        ${d.canAdd ? '<button type="button" id="filedUp">+ Upload a filed return</button>' : ''}</div>
+      ${d.rows.length ? Object.entries(by).map(([y, rs]) => `<h3 style="margin:14px 0 6px">${esc(y)}</h3><div class="tbl"><table><tr><th>Return</th><th>File</th><th>Uploaded</th><th></th></tr>
+        ${rs.map((r) => `<tr><td>${esc(r.kind)}</td><td><a href="#" data-open="${r.id}" data-n="${esc(r.file_name)}">${esc(r.file_name)}</a> <span class="muted small">${(Number(r.size) / 1048576).toFixed(1)} MB</span></td><td>${esc(r.by_name || '')} · ${fmtD(String(r.created_at).slice(0, 10))}</td>
+          <td>${d.canRemove ? `<button type="button" class="ghost small" data-rm="${r.id}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>`).join('')
+        : '<p class="muted">No filed returns uploaded yet.</p>'}`;
+    el.querySelectorAll('[data-open]').forEach((x) => (x.onclick = (e) => { e.preventDefault(); openDoc(+x.dataset.open, x.dataset.n); }));
+    el.querySelectorAll('[data-rm]').forEach((x) => (x.onclick = async () => { const reason = prompt('Why is this copy removed?'); if (!reason) return; try { await api('/api/custdocs', { action: 'remove', docId: +x.dataset.rm, reason }); filedReturns(); } catch (e) { alert(e.message); } }));
+    if ($('#filedUp')) $('#filedUp').onclick = () => uploadDoc('tax', 0, d.company, filedReturns);
   }
 
   // Management dashboard, Today: a table of wings side by side (Wing A vs Wing B, Inventory)
