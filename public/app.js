@@ -416,6 +416,7 @@
     { key: 'reg-payments', label: 'Payments Out', show: () => can('accounts.view'), sub: true },
     { key: 'reg-journals', label: 'Journals (Tally)', show: () => can('accounts.view'), sub: true },
     { key: 'reg-notes', label: 'Debit / Credit notes', show: () => can('accounts.view'), sub: true },
+    { key: 'bills', label: 'Bills & vendor ledger', show: () => can('accounts.view'), sub: true },
     { key: 'reg-pdc', label: 'PDC', show: () => can('accounts.view'), sub: true },
     { key: 'reg-tds', label: 'TDS Tracker', show: () => can('accounts.view'), sub: true },
     { key: 'sdr', label: 'SDR challans', show: () => can('accounts.view'), sub: true },
@@ -557,7 +558,7 @@
     if ($('#projAdd')) $('#projAdd').onclick = newProject;
     if (page === 'reg-cancellations' && arg !== 'full' && anyOf('accounts.view', 'audit.tabs')) { try { await cancelledView(); } catch (e) { pageErr(e); } return; }
     if (/^reg-/.test(page || '') && (can('accounts.view') || (can('audit.tabs') && ['reg-recon', 'reg-cancellations'].includes(page)))) { try { await accRegister(page.slice(4)); } catch (e) { pageErr(e); } return; }
-    const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
+    const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
     const key = DETAIL[page] && arg ? page : cur.key;
     try { await fn[key](arg ? +arg : undefined); } catch (e) { pageErr(e); }
   }
@@ -631,7 +632,7 @@
     training: 'Short videos on how to use each part of the ERP',
     accdash: 'Bank balances, collections, refunds, TDS, PDC, SRA tenants and reconciliation',
     balances: 'Closing balance of every bank account, day by day', bankauto: 'The 2 pm and 7 pm check of bank statements against the books',
-    'reg-receipts': 'Every receipt as it came into the bank', 'reg-payments': 'Every payment out, by head', 'reg-pdc': 'Post-dated cheques and their reminders', 'reg-journals': 'Tally journal vouchers, line by line', 'reg-notes': 'Debit notes and credit notes from Tally',
+    'reg-receipts': 'Every receipt as it came into the bank', 'reg-payments': 'Every payment out, by head', 'reg-pdc': 'Post-dated cheques and their reminders', 'reg-journals': 'Tally journal vouchers, line by line', 'reg-notes': 'Debit notes and credit notes from Tally', bills: 'Every vendor bill with its payments, notes and what is outstanding',
     'reg-tds': 'TDS deducted and challans paid', sdr: 'Stamp duty and registration challans, one per flat (a second one is blocked)', 'reg-recon': 'Items the bank and the books do not yet agree on', 'reg-compliance': 'GST, TDS and RERA due dates',
     'reg-tenants': 'SRA tenants and their rent', 'reg-rentLinks': 'Rent payment links for each tenant', 'reg-cancellations': 'Cancelled flats and refunds still to pay',
     accreports: 'Reports and the Tally import', checks: 'Daily checks on the registers', dues: 'Balance due by follow-up status, flat by flat, with search and Excel', queries: 'Every correction still to make in the CRM and Accounts, with who fixes it', bookscrm: 'Tally receipts flat by flat against the CRM',
@@ -669,7 +670,7 @@
     'acc-refunds': ['Refunds & tenants', [['reg-cancellations', 'Cancelled flats & refunds'], ['reg-tenants', 'SRA tenants'], ['reg-rentLinks', 'Rent links']]],
     'acc-books': ['Reports, checks & set-up', [['accreports', 'Reports & Tally'], ['checks', 'Checks'], ['queries', 'Open queries'], ['bookscrm', 'Tally vs CRM'], ['accsetup', 'Banks, heads & import']]],
     'acc-bank': ['Bank', [['balances', 'Daily Bank Balance'], ['bankauto', 'Bank Auto Check'], ['reg-recon', 'Reconciling Items']]],
-    'acc-money': ['Receipts & payments', [['reg-receipts', 'Receipts (bank)'], ['reg-payments', 'Payments Out'], ['reg-journals', 'Journals (Tally)'], ['reg-notes', 'Debit / Credit notes'], ['reg-pdc', 'PDC']]],
+    'acc-money': ['Receipts & payments', [['reg-receipts', 'Receipts (bank)'], ['reg-payments', 'Payments Out'], ['reg-journals', 'Journals (Tally)'], ['reg-notes', 'Debit / Credit notes'], ['bills', 'Bills & vendor ledger'], ['reg-pdc', 'PDC']]],
     'acc-tax': ['Tax & compliance', [['reg-tds', 'TDS Tracker'], ['sdr', 'SDR challans'], ['reg-compliance', 'Compliance Calendar']]],
   };
   // a tab the login may open; a tile shows when any of its tabs does, and opens the first of them
@@ -4098,6 +4099,129 @@
     }
     if ($('#pdcSend')) $('#pdcSend').onclick = async () => { try { const r = await api('/api/bank-auto', { action: 'pdc-send' }); toast(r.reason || `Sent ${r.sent.length} reminder${r.sent.length === 1 ? '' : 's'}.`); bankAuto(); } catch (e) { alert(e.message); } };
     if ($('#bas')) $('#bas').onsubmit = async (ev) => { ev.preventDefault(); try { await api('/api/bank-auto', { action: 'settings', ...Object.fromEntries(new FormData(ev.target)) }); toast('Settings saved.'); bankAuto(); } catch (e) { showErr(ev.target, e); } };
+  }
+
+
+  // ---- Bills & vendor ledger (Mrunali, 5 Dec 2026): every vendor bill with its GST split and TDS, the payments and
+  // debit / credit notes against it, and what is outstanding; a vendor's whole ledger; payments still to tie to a bill
+  async function billsPage() {
+    const tab = store.get('erp_bills_tab') || 'bills';
+    const d = await api('/api/bills?list=1');
+    const T = d.totals, ed = d.can.edit;
+    const q0 = store.get('erp_bills_q') || '', st0 = store.get('erp_bills_st') || 'open';
+    const tabs = [['bills', `Bills (${T.bills})`], ['vendors', `Vendors (${d.vendors.length})`], ['tolink', 'Payments to link']];
+    const amt = (v) => (Math.abs(v) < 0.5 ? '—' : inr(v));
+    const stPill = (s) => `<span class="pill ${s === 'Settled' ? 'good' : s === 'Not paid' ? 'bad' : s === 'Part paid' ? 'warn' : 'grey'}">${esc(s)}</span>`;
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Bills & vendor ledger</h1><p class="muted">Every vendor bill (from Tally, and bills added here) with the payments made against it, the debit / credit notes adjusted, and what is still outstanding. Outstanding = total − TDS − payments − notes.</p></div>
+      <div class="actions">${ed ? '<button id="blAdd">+ Add a bill</button><button class="ghost" id="blMatch">Link payments to bills</button>' : ''}</div></div>
+      <div class="panel"><div class="kpis">${kpi(String(T.bills), 'bills')}${kpi(inr(T.total), 'billed (with GST)')}${kpi(inr(T.tds), 'TDS deducted')}${kpi(inr(T.paid), 'paid against bills')}${kpi(inr(T.notes), 'debit / credit notes')}${kpi(inr(T.outstanding), 'outstanding', T.outstanding > 0 ? 'warn' : '')}</div></div>
+      <div class="chips" style="margin:10px 0">${tabs.map(([k, l]) => `<button class="chip ${k === tab ? 'on' : ''}" data-bt="${k}">${esc(l)}</button>`).join('')}</div>
+      <div id="blBody"></div>`;
+    document.querySelectorAll('[data-bt]').forEach((b) => (b.onclick = () => { store.set('erp_bills_tab', b.dataset.bt); billsPage(); }));
+    if ($('#blAdd')) $('#blAdd').onclick = () => billForm(null);
+    if ($('#blMatch')) $('#blMatch').onclick = async () => { const r = await api('/api/bills', { action: 'match' }); toast(`${r.linked} payment${r.linked === 1 ? '' : 's'} and notes linked (${r.byTally} by Tally voucher, ${r.byNo} by bill no., ${r.byNote} debit notes).`); billsPage(); };
+    const body = $('#blBody');
+    if (tab === 'bills') {
+      body.innerHTML = `<div class="panel"><div class="row"><div><label>Search vendor, bill no. or expense</label><input id="blQ" value="${esc(q0)}" placeholder="e.g. Skyway or INV-204"></div>
+        <div><label>Show</label><select id="blSt">${[['open', 'Outstanding'], ['all', 'All bills'], ['Not paid', 'Not paid'], ['Part paid', 'Part paid'], ['Settled', 'Settled'], ['Paid more than the bill', 'Paid more than the bill']].map(([k, l]) => `<option value="${k}" ${k === st0 ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+        <div class="table-wrap" id="blT" style="margin-top:10px"></div></div>`;
+      const draw = () => {
+        const q = $('#blQ').value.trim().toLowerCase(), st = $('#blSt').value;
+        store.set('erp_bills_q', q); store.set('erp_bills_st', st);
+        const rows = d.bills.filter((b) => (st === 'all' ? true : st === 'open' ? Math.abs(b.outstanding) >= 1 : b.status === st) && (!q || `${b.party} ${b.billNo} ${b.expense} ${b.tally || ''}`.toLowerCase().includes(q)));
+        $('#blT').innerHTML = rows.length ? `<table><tr><th>Bill date</th><th>Vendor</th><th>Bill no.</th><th class="num">Taxable</th><th class="num">GST</th><th class="num">Total</th><th class="num">TDS</th><th class="num">Paid</th><th class="num">Notes</th><th class="num">Outstanding</th><th></th></tr>
+          ${rows.slice(0, 400).map((b) => `<tr class="click" data-bill="${b.id}"><td>${fmtD(b.billDate)}</td><td><a href="#" data-vend="${esc(b.vendor)}">${esc(b.party)}</a></td><td>${esc(b.billNo)}${b.manual ? ' <span class="pill grey">ERP</span>' : ''}</td>
+            <td class="num">${amt(b.taxable)}</td><td class="num">${amt(b.gst)}</td><td class="num">${amt(b.total)}</td><td class="num">${amt(b.tds)}</td><td class="num">${amt(b.paid)}</td><td class="num">${amt(b.notes)}</td><td class="num"><b>${amt(b.outstanding)}</b></td><td>${stPill(b.status)}</td></tr>`).join('')}</table>
+          ${rows.length > 400 ? `<p class="muted">Showing 400 of ${rows.length}: search to narrow.</p>` : ''}` : '<p class="muted">No bill matches.</p>';
+      };
+      $('#blQ').oninput = draw; $('#blSt').onchange = draw; draw();
+    } else if (tab === 'vendors') {
+      body.innerHTML = `<div class="panel"><div class="row"><div><label>Search vendor</label><input id="bvQ" value="${esc(q0)}"></div></div><div class="table-wrap" id="bvT" style="margin-top:10px"></div></div>`;
+      const draw = () => {
+        const q = $('#bvQ').value.trim().toLowerCase();
+        const rows = d.vendors.filter((v) => !q || v.name.toLowerCase().includes(q));
+        $('#bvT').innerHTML = `<table><tr><th>Vendor</th><th class="num">Bills</th><th class="num">Billed</th><th class="num">TDS</th><th class="num">Paid</th><th class="num">Notes</th><th class="num">Outstanding</th><th>Last bill</th></tr>
+          ${rows.slice(0, 500).map((v) => `<tr class="click" data-vend="${esc(v.key)}"><td><b>${esc(v.name)}</b></td><td class="num">${v.bills}</td><td class="num">${amt(v.billed)}</td><td class="num">${amt(v.tds)}</td><td class="num">${amt(v.paid)}</td><td class="num">${amt(v.notes)}</td><td class="num"><b>${amt(v.outstanding)}</b></td><td>${fmtD(v.last)}</td></tr>`).join('')}</table>`;
+      };
+      $('#bvQ').oninput = draw; draw();
+    } else {
+      body.innerHTML = '<div class="panel"><p class="muted">Loading…</p></div>';
+      const t = await api('/api/bills?tolink=1');
+      body.innerHTML = `<div class="panel"><p class="muted">Payments Out that carry bill details, or are under a head that needs a bill, and are not yet against a bill. Open one to link it, or use “Link payments to bills” to let the ERP link the ones it can tell for itself.</p>
+        <div class="table-wrap"><table><tr><th>Payment</th><th>Date</th><th>Payee</th><th>Head</th><th>Bill no.</th><th class="num">Amount</th><th class="num">Not yet against a bill</th><th>Why listed</th></tr>
+        ${t.rows.slice(0, 500).map((p) => `<tr class="click" data-tlp="${esc(p.payee)}"><td>${esc(p.ref)}</td><td>${fmtD(p.date)}</td><td>${esc(p.payee || '—')}${p.vendorHasBills ? '' : ' <span class="pill grey">no bills yet</span>'}</td><td>${esc(p.head || '')}</td><td>${esc(p.billNo)}</td>
+          <td class="num">${inr(p.amount)}</td><td class="num"><b>${inr(p.left)}</b></td><td>${esc(p.why)}</td></tr>`).join('')}</table>${t.rows.length > 500 ? `<p class="muted">First 500 of ${t.rows.length}.</p>` : ''}${t.rows.length ? '' : '<p class="muted">Nothing to link.</p>'}</div></div>`;
+    }
+    body.onclick = (e) => {
+      const v = e.target.closest('[data-vend]'); if (v) { e.preventDefault(); return vendorLedger(v.dataset.vend); }
+      const b = e.target.closest('[data-bill]'); if (b) return billDetail(+b.dataset.bill);
+      const t = e.target.closest('[data-tlp]'); if (t && t.dataset.tlp) { const key = t.dataset.tlp.toLowerCase().replace(/\b(m\/s\.?|messrs\.?)\s*/g, '').replace(/[^a-z0-9]/g, ''); return vendorLedger(key); }
+    };
+  }
+  function billForm(b, after) {
+    const tally = b && !b.manual;
+    const f = (n, l, v, x = '') => `<div><label>${l}</label><input name="${n}" value="${esc(v == null ? '' : v)}" ${x} ${tally && !['cgst', 'sgst', 'igst', 'gstin', 'note'].includes(n) ? 'disabled' : ''}></div>`;
+    dialog(`<h2>${b && b.id ? (tally ? 'Bill from Tally' : 'Edit bill') : 'Add a bill'}</h2>${tally ? '<p class="muted">This bill comes from Tally: only the GST split, GSTIN and note can be filled in here. The rest changes in Tally.</p>' : ''}
+      <div class="row">${f('party', 'Vendor', b && b.party, 'required list="blVendors"')}${f('billNo', 'Bill no.', b && b.billNo, 'required')}${f('billDate', 'Bill date', b && b.billDate, 'type="date" required')}</div>
+      <datalist id="blVendors"></datalist>
+      <div class="row">${f('taxable', 'Taxable value', b && b.taxable, 'inputmode="decimal" required')}${f('cgst', 'CGST', b && b.cgst, 'inputmode="decimal"')}${f('sgst', 'SGST', b && b.sgst, 'inputmode="decimal"')}${f('igst', 'IGST', b && b.igst, 'inputmode="decimal"')}</div>
+      <div class="row">${f('total', 'Total bill (blank: taxable + GST)', b && b.total, 'inputmode="decimal"')}${f('tdsSection', 'TDS section', b && b.tdsSection, 'placeholder="194C"')}${f('tds_rate', 'TDS rate (e.g. 0.02)', b && b.tdsRate, 'inputmode="decimal"')}${f('tds', 'TDS deducted', b && b.tds, 'inputmode="decimal"')}</div>
+      <div class="row">${f('expense', 'Expense / what for', b && b.expense)}${f('pan', 'PAN', b && b.pan)}${f('gstin', 'GSTIN', b && b.gstin)}</div>
+      <div class="row">${f('note', 'Note', b && b.note)}</div>`,
+    async (x) => { const r = await api('/api/bills', { action: 'save', id: b ? b.id : null, data: x }); toast('Saved.'); if (after) after(r); else billDetail(r.id); });
+  }
+  async function billDetail(id) {
+    const d = await api('/api/bills?id=' + id);
+    const b = d.bill, ed = d.can.edit;
+    const dl = document.createElement('dialog'); dl.className = 'wide'; dl.style.width = 'min(1100px, calc(100vw - 32px))';
+    const money = (v) => (v == null ? '—' : inr(v, 2));
+    dl.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><h2 style="margin:0">${esc(b.party)} · bill ${esc(b.billNo || '—')}</h2><button class="ghost" data-x>Close</button></div>
+      <p class="muted">${fmtD(b.billDate)}${b.tally ? ' · Tally ' + esc(b.tally) : ' · added in the ERP'}${b.expense ? ' · ' + esc(b.expense) : ''}${b.gstin ? ' · GSTIN ' + esc(b.gstin) : ''}${b.pan ? ' · PAN ' + esc(b.pan) : ''}</p>
+      <div class="kpis">${kpi(inr(b.taxable, 2), 'taxable')}${kpi(b.igst ? 'IGST ' + inr(b.igst, 2) : b.cgst || b.sgst ? `CGST ${inr(b.cgst || 0, 2)} + SGST ${inr(b.sgst || 0, 2)}` : inr(b.gst, 2), 'GST')}${kpi(inr(b.total, 2), 'total bill')}${kpi(inr(b.tds, 2), 'TDS ' + (b.tdsSection || ''))}${kpi(inr(b.outstanding, 2), 'outstanding', b.outstanding > 1 ? 'warn' : '')}</div>
+      <h3>History</h3><div class="table-wrap"><table><tr><th>Date</th><th>What</th><th>Ref</th><th class="num">Amount</th><th class="num">Balance</th><th></th></tr>
+      ${d.history.map((h) => `<tr><td>${fmtD(h.date)}</td><td>${h.kind === 'bill' ? 'Bill (net of TDS)' : h.kind === 'payment' ? `Payment · ${esc(h.bank || '')}${h.payment && Math.abs(h.payment - h.amount) > 1 ? ` (part of ${inr(h.payment)})` : ''}` : esc(h.type || 'Note')}${h.how ? ` <span class="muted small">· ${esc(h.how)}</span>` : ''}</td><td>${esc(h.ref || '')}</td>
+        <td class="num">${h.kind === 'bill' ? money(h.amount) : '−' + money(h.amount)}</td><td class="num"><b>${money(h.balance)}</b></td><td>${ed && h.linkId ? `<button class="ghost small" data-unlink="${h.linkId}">Unlink</button>` : ''}</td></tr>`).join('')}</table></div>
+      ${ed ? `<h3>Link a payment or note</h3>
+        ${d.freePays.length ? `<div class="table-wrap"><table><tr><th>Payment</th><th>Date</th><th>Head</th><th>Bill no.</th><th class="num">Not yet against a bill</th><th class="num">Amount to set against this bill</th><th></th></tr>
+          ${d.freePays.map((p) => `<tr><td>${esc(p.ref)}</td><td>${fmtD(p.date)}</td><td>${esc(p.head || '')}</td><td>${esc(p.billNo)}</td><td class="num">${inr(p.left, 2)}</td><td class="num"><input style="width:120px" data-amt="p${p.id}" value="${Math.min(p.left, Math.max(b.outstanding, 0)) || p.left}"></td><td><button class="small" data-lp="${p.id}">Link</button></td></tr>`).join('')}</table></div>` : `<p class="muted">No payment to ${esc(b.party)} is free to link. (A payment shows here when its payee is the bill's vendor.)</p>`}
+        ${d.freeNotes.length ? `<div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Narration</th><th class="num">Not yet adjusted</th><th class="num">Amount</th><th></th></tr>
+          ${d.freeNotes.map((n) => `<tr><td>${esc(n.type)} ${esc(n.ref)}</td><td>${fmtD(n.date)}</td><td>${esc((n.narration || '').slice(0, 80))}</td><td class="num">${inr(n.left, 2)}</td><td class="num"><input style="width:120px" data-amt="n${esc(n.ref)}" value="${n.left}"></td><td><button class="small" data-ln="${esc(n.ref)}">Adjust</button></td></tr>`).join('')}</table></div>` : ''}
+        <div class="actions" style="margin-top:10px"><button class="ghost" data-edit>${b.manual ? 'Edit bill' : 'GST split, GSTIN, note'}</button>${b.manual && !d.history.some((h) => h.linkId) ? '<button class="ghost" data-del>Remove bill</button>' : ''}<button class="ghost" data-vend>Vendor ledger</button></div>` : '<div class="actions"><button class="ghost" data-vend>Vendor ledger</button></div>'}`;
+    document.body.appendChild(dl); dl.showModal();
+    const close = () => { dl.close(); dl.remove(); };
+    dl.onclick = async (e) => {
+      try {
+        if (e.target.closest('[data-x]')) return close();
+        if (e.target.closest('[data-vend]')) { close(); return vendorLedger(b.vendor); }
+        if (e.target.closest('[data-edit]')) { close(); return billForm(b); }
+        const amtOf = (k) => (dl.querySelector(`[data-amt="${k}"]`) || {}).value;
+        const lp = e.target.closest('[data-lp]'); if (lp) { await api('/api/bills', { action: 'link', billId: id, paymentId: +lp.dataset.lp, amount: amtOf('p' + lp.dataset.lp) }); close(); toast('Linked.'); return billDetail(id); }
+        const ln = e.target.closest('[data-ln]'); if (ln) { await api('/api/bills', { action: 'link', billId: id, noteRef: ln.dataset.ln, amount: amtOf('n' + ln.dataset.ln) }); close(); toast('Adjusted.'); return billDetail(id); }
+        const ul = e.target.closest('[data-unlink]'); if (ul) { if (!confirm('Take this off the bill? The payment or note itself stays as it is.')) return; await api('/api/bills', { action: 'unlink', linkId: +ul.dataset.unlink }); close(); return billDetail(id); }
+        if (e.target.closest('[data-del]')) { const reason = prompt('Why is this bill removed?'); if (!reason) return; await api('/api/bills', { action: 'delete', id, reason }); close(); toast('Removed.'); return billsPage(); }
+      } catch (x) { alert(x.message); }
+    };
+    dl.addEventListener('close', () => { if (location.hash.startsWith('#/bills')) billsPage(); });
+  }
+  async function vendorLedger(key) {
+    const d = await api('/api/bills?vendor=' + encodeURIComponent(key));
+    const v = d.vendor, ed = d.can.edit;
+    const dl = document.createElement('dialog'); dl.className = 'wide'; dl.style.width = 'min(1100px, calc(100vw - 32px))';
+    dl.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><h2 style="margin:0">${esc(v.name)} · vendor ledger</h2><button class="ghost" data-x>Close</button></div>
+      <div class="kpis">${kpi(String(v.bills), 'bills')}${kpi(inr(v.billed), 'billed')}${kpi(inr(v.tds), 'TDS')}${kpi(inr(v.paid), 'paid against bills')}${kpi(inr(v.notes), 'notes')}${kpi(inr(v.outstanding), 'outstanding on bills', v.outstanding > 1 ? 'warn' : '')}${kpi(inr(v.onAccount), 'paid, not against a bill')}</div>
+      <div class="table-wrap"><table><tr><th>Bill date</th><th>Bill no.</th><th class="num">Total</th><th class="num">TDS</th><th>Payments and notes against it</th><th class="num">Outstanding</th></tr>
+      ${d.bills.map((b) => `<tr class="click" data-bill="${b.id}"><td>${fmtD(b.billDate)}</td><td>${esc(b.billNo)}</td><td class="num">${inr(b.total)}</td><td class="num">${inr(b.tds)}</td>
+        <td>${b.links.length ? b.links.map((l) => `${l.kind === 'payment' ? esc(l.ref) : esc(l.type) + ' ' + esc(l.ref)} ${fmtD(l.date)} <b>${inr(l.amount)}</b>`).join('<br>') : '<span class="muted">nothing yet</span>'}</td><td class="num"><b>${inr(b.outstanding)}</b></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No bills for this vendor yet.</td></tr>'}</table></div>
+      ${d.onAccount.length ? `<h3>Payments not against a bill</h3><div class="table-wrap"><table><tr><th>Payment</th><th>Date</th><th>Head</th><th>Bill no.</th><th class="num">Amount</th><th class="num">Not against a bill</th></tr>
+        ${d.onAccount.map((p) => `<tr><td>${esc(p.ref)}</td><td>${fmtD(p.date)}</td><td>${esc(p.head || '')}</td><td>${esc(p.billNo)}</td><td class="num">${inr(p.amount)}</td><td class="num"><b>${inr(p.left)}</b></td></tr>`).join('')}</table></div>` : ''}
+      ${d.freeNotes.length ? `<h3>Debit / credit notes not adjusted</h3><div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Narration</th><th class="num">Not adjusted</th></tr>${d.freeNotes.map((n) => `<tr><td>${esc(n.type)} ${esc(n.ref)}</td><td>${fmtD(n.date)}</td><td>${esc((n.narration || '').slice(0, 90))}</td><td class="num">${inr(n.left)}</td></tr>`).join('')}</table></div>` : ''}
+      ${ed ? '<div class="actions"><button class="ghost" data-add>+ Add a bill for this vendor</button></div>' : ''}`;
+    document.body.appendChild(dl); dl.showModal();
+    dl.onclick = (e) => {
+      if (e.target.closest('[data-x]')) { dl.close(); dl.remove(); return; }
+      const b = e.target.closest('[data-bill]'); if (b) { dl.close(); dl.remove(); billDetail(+b.dataset.bill); return; }
+      if (e.target.closest('[data-add]')) { dl.close(); dl.remove(); billForm({ party: v.name, manual: true, id: null }); }
+    };
   }
 
   async function booksCrm() {

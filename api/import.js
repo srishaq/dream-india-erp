@@ -133,6 +133,8 @@ module.exports = route({
           differ: p.differ.slice(0, 100), unmatched: p.unmatched.length, unmatchedTop: p.unmatched.sort((x, y) => y.amount - x.amount).slice(0, 30), openBills: p.openBills, sample: p.fills.slice(0, 15) });
       }
       const out = await db.tx(async (t) => { await t.q("set local statement_timeout = '120s'").catch(() => {}); return TB.commit(t, data, { book: tbBook, user: u, source: used.join(', ') }); });
+      // then tie the payments to their bills in the Bills register (lib/bills.js)
+      out.billLinks = await require('../lib/bills').matchAll(tbBook, u).catch((e) => ({ error: e.message }));
       return res.json({ ok: true, files: used, bills: out.bills, filled: out.fills.length, differ: out.differ.length, unmatched: out.unmatched.length });
     }
     // Dream Aspire's bank entries: Cash Flow Head, payee and flat from Accounts' "Dream Aspire Cash Flow" workbook
