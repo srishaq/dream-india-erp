@@ -273,14 +273,33 @@ module.exports = route({
       const kind = KINDS.tax.includes(b.kind) ? b.kind : null; if (!kind) throw fail(400, 'Choose what the document is.');
       const title = str(b.title, 160); if (!title) throw fail(400, 'Write the year or period.');
       const fid = String(b.fileId || '').trim(); if (!/^[\w-]{10,}$/.test(fid)) throw fail(400, 'Give the Drive file id.');
-      const src = await gd.call(`/drive/v3/files/${encodeURIComponent(fid)}?fields=id,name,mimeType,size&supportsAllDrives=true`);
-      if (!TYPES[src.mimeType]) throw fail(400, 'That file is not a PDF, photo, Word or Excel file.');
       const label = require('../lib/book').info().company;
       const parent = await gd.folder(`tax:${label}`, `${label} - Filed tax returns`, 'tax-returns', 'Filed tax returns');
+      // the ERP's own Drive sees only files it made; a file shared with the ERP's service account (Viewer) is read
+      // through that, then uploaded into the ERP's folder
+      let src = await gd.call(`/drive/v3/files/${encodeURIComponent(fid)}?fields=id,name,mimeType,size&supportsAllDrives=true`).catch(() => null), cp, size;
+      const dname = (nm) => `${kind.replace(/[:/]/g, ' -')} - ${title} - ${nm}`.slice(0, 200);
+      if (src) {
+        if (!TYPES[src.mimeType]) throw fail(400, 'That file is not a PDF, photo, Word or Excel file.');
+        cp = await gd.call(`/drive/v3/files/${encodeURIComponent(fid)}/copy?fields=id,size&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: dname(str(b.fileName, 160) || src.name), parents: [parent] }) });
+        size = Number(cp.size || src.size || 0);
+      } else {
+        const tok = await require('../lib/sheets').accessToken('https://www.googleapis.com/auth/drive.readonly');
+        const mr = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?fields=id,name,mimeType,size&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${tok}` } });
+        if (!mr.ok) throw fail(404, 'The ERP cannot see that file. Share it with the ERP\'s service account as Viewer.');
+        src = await mr.json();
+        if (!TYPES[src.mimeType]) throw fail(400, 'That file is not a PDF, photo, Word or Excel file.');
+        const fr = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?alt=media&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${tok}` } });
+        if (!fr.ok) throw fail(502, 'Could not read the file from Drive.');
+        const buf = Buffer.from(await fr.arrayBuffer()); size = buf.length;
+        if (size > MAX) throw fail(400, 'That file is over 40 MB.');
+        const url = await gd.startUpload({ name: dname(str(b.fileName, 160) || src.name), mime: src.mimeType, size, parent });
+        let r = null; for (let i = 0; i < size; i += PART) r = await gd.putPart(url, buf.subarray(i, Math.min(size, i + PART)), i, size);
+        if (!r || !r.done) throw fail(502, 'Google Drive did not finish the upload.');
+        cp = { id: r.id };
+      }
       const name = str(b.fileName, 160) || src.name;
-      const cp = await gd.call(`/drive/v3/files/${encodeURIComponent(fid)}/copy?fields=id,size&supportsAllDrives=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `${kind.replace(/[:/]/g, ' -')} - ${title} - ${name}`.slice(0, 200), parents: [parent] }) });
-      const size = Number(cp.size || src.size || 0);
       const row = await db.one(`insert into customer_docs (owner_kind, label, kind, title, file_name, mime, size, drive_file_id, received, status, uploaded_by, ready_at)
           values ('tax', $1, $2, $3, $4, $5, $6, $7, $6, 'ready', $8, now()) returning id`, [label, kind, title, name, src.mimeType, size, cp.id, u.id]);
       await audit.record(db.q, { user: u, action: 'add', entity: 'customer-doc', entityId: row.id, after: { label, kind, title, from: 'drive' } });
