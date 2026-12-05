@@ -102,6 +102,17 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const ref = await admin(`/api/accounts?view=report&name=gst&project=${other.id}`); assert.equal(ref.status, 400); assert.match(ref.error, /Dream Signature/);
     assert.equal((await admin(`/api/books-crm?project=${other.id}`)).status, 400);
     await db.q('delete from projects where id = $1', [other.id]);
+    // Tally vs CRM: a cheque marked Bounced, its "cheque returned" entry, and the same cheque deposited again count once
+    // (5 Dec 2026: B-4205 lost the second deposit too)
+    const ins = (d, amt, st) => db.one("insert into acc_receipts (book, ref_id, txn_date, bank, amount, unit_no, payment_head, cheque_status, payer_name) values ('signature', $1, $2, 'Yes RERA Collection 100% (0700)', $3, 'Z-901', 'AV', $4, 'Z-901 Test Buyer') returning id", ['ZT' + Math.random().toString(36).slice(2, 8), d, amt, st]);
+    const zr = [await ins('2026-10-01', 100000, null), await ins('2026-10-28', 500000, 'Bounced'), await ins('2026-10-31', 500000, null)];
+    const zp = await db.one("insert into acc_payments (book, ref_id, txn_date, bank, amount, unit_no, head, description) values ('signature', 'ZTP1', '2026-10-29', 'Yes RERA Collection 100% (0700)', 500000, 'Z-901', 'Cheque returned (bounce)', 'Z-901 Test Buyer; CHQ RETN - FUNDS INSUFFICIENT') returning id");
+    const bc = await admin(`/api/books-crm?project=${sig.id}`);
+    const zrow = bc.rows.find((r) => r.unit === 'Z-901');
+    assert.equal(zrow.books, 600000, JSON.stringify(zrow)); assert.equal(zrow.returned, 0);
+    const zd = await admin(`/api/books-crm?project=${sig.id}&unit=Z-901`);
+    assert.ok(!zd.books.some((x) => x.returnedOn), 'the second deposit is not shown as returned');
+    await db.q('delete from acc_receipts where id = any($1::int[])', [zr.map((x) => x.id)]); await db.q('delete from acc_payments where id = $1', [zp.id]);
   });
   await step('CP Commissions: brokerage released comes in on the booking, counted as paid once verified', async () => {
     const p = await admin(`/api/partners?project=${sig.id}&ledger=1`); const r = p.bookings.find((x) => x.unit_no === 'A-1001');
