@@ -29,6 +29,7 @@ const fake = http.createServer((req, res) => {
       { name: '_payment_reminder_ez5id4srp9imksxn', status: 'APPROVED', category: 'UTILITY', language: 'en_US', components: [{ type: 'BODY', text: 'Dear {{1}}, Rs {{2}} for {{3}} is due on {{4}}.' }] },
       { name: 'demand_letter_with_pdf_te8kcpza2kv8bpr4', status: 'APPROVED', category: 'UTILITY', language: 'en', components: [{ type: 'HEADER', format: 'DOCUMENT' }, { type: 'BODY', text: 'Dear {{1}}, demand for {{2}}' }] },
       { name: 'old_one', status: 'REJECTED', category: 'MARKETING', language: 'hi', components: [] },
+      { name: '_registration_appointment', status: 'APPROVED', category: 'UTILITY', language: 'en', components: [{ type: 'BODY', text: '{{1}} {{2}} {{3}} {{4}}' }] },
       { name: 'pr_approval_x1', status: 'APPROVED', category: 'UTILITY', language: 'en', components: [{ type: 'BODY', text: '{{1}} {{2}}' }] },
       { name: 'staff_login_code', status: 'APPROVED', category: 'AUTHENTICATION', language: 'en_US', components: [{ type: 'BODY', text: '{{1}} is your code' }] },
     ] }));
@@ -50,9 +51,12 @@ const fake = http.createServer((req, res) => {
   // Click Connect keys still in Vercel: Click Connect sends, Meta can already be checked
   assert.equal(wa.provider(), 'Click Connect');
   let c = await wa.metaCheck();
-  assert.equal(c.active, false); assert.equal(c.number, '+91 90000 00000'); assert.equal(c.templates, 4); assert.equal(c.ready, true);
+  assert.equal(c.active, false); assert.equal(c.number, '+91 90000 00000'); assert.equal(c.templates, 5); assert.equal(c.ready, true);
   assert.ok(c.letterTemplates.find((t) => t.name === '_payment_reminder_ez5id4srp9imksxn').onMeta);
-  assert.ok(!c.letterTemplates.find((t) => t.name === '_registration_appointment_blpcy1tv8jipqfnb').onMeta);
+  // a Click Connect id (Meta name + 16-character tag) is found on Meta under its plain name
+  const reg = c.used.find((t) => t.name === '_registration_appointment_blpcy1tv8jipqfnb');
+  assert.ok(reg.onMeta); assert.equal(reg.metaName, '_registration_appointment');
+  assert.ok(!c.used.find((t) => t.name === '_payment_received_j1gk3xffcf4uinut').onMeta);
   // every template the ERP uses is listed, Canva ids are not, and one is missing on Meta
   assert.ok(c.used.find((t) => t.name === 'pr_approval_x1' && t.onMeta && t.where.includes('staff_alerts.approvalTemplate')));
   assert.ok(c.used.find((t) => t.name === 'login_code_ccm9' && !t.onMeta));
@@ -70,7 +74,7 @@ const fake = http.createServer((req, res) => {
   assert.equal(wa.provider(), 'Meta'); assert.equal(wa.ccm(), false);
   c = await wa.metaCheck(); assert.equal(c.active, true);
   const tl = await wa.templates();
-  assert.equal(tl.length, 5); assert.equal(tl[0].vars, 4); assert.equal(tl[0].id, '_payment_reminder_ez5id4srp9imksxn');
+  assert.equal(tl.length, 6); assert.equal(tl[0].vars, 4); assert.equal(tl[0].id, '_payment_reminder_ez5id4srp9imksxn');
   console.log('ok  switched to Meta; template list from the WhatsApp account');
 
   // a template goes in the language it was approved in (en_US here, not the default en)
@@ -79,6 +83,11 @@ const fake = http.createServer((req, res) => {
   assert.deepEqual(sent[0].template.components[0].parameters.map((p) => p.text), ['Ali', 'Rs. 5,00,000', 'A-1203', '10-Dec-2026']);
   assert.equal(recorded[0].providerId, 'wamid.1'); assert.equal(recorded[0].bookingId, 7);
   console.log('ok  demand reminder sent through Meta and filed on the flat');
+
+  await wa.send({ bookingId: 8, phone: '9876543210', template: '_registration_appointment_blpcy1tv8jipqfnb', params: ['a', 'b', 'c', 'd'] });
+  assert.equal(sent[1].template.name, '_registration_appointment');
+  sent.splice(1, 1);
+  console.log('ok  Click Connect template id sent under its Meta name');
 
   // staff message (approvals, 10 am summary) through Meta
   await wa.sendStaff({ phone: '9000777044', template: 'demand_letter_with_pdf_te8kcpza2kv8bpr4', params: ['x\ny', 'z'] });
