@@ -37,6 +37,19 @@ module.exports = route({
     const u = await auth.guard(req, res); if (!u) return;
     if (!see(u)) throw fail(403, 'Your role does not see buyer communication.');
     const q = req.query || {};
+    // a photo / PDF / voice note a buyer sent on WhatsApp (Meta): ?wamedia=<message id>&i=<attachment number>
+    if (q.wamedia) {
+      const c = await db.one(`select c.id, c.booking_id, c.attachments from communications c left join bookings b on b.id = c.booking_id left join units u on u.id = b.unit_id
+        where c.id = $1 and c.channel = 'whatsapp' and (c.booking_id is null or u.project_id = any($2))`, [intOr(q.wamedia), u.here]);
+      if (!c) throw fail(404, 'That message is not there.');
+      if (c.booking_id) await bookingFor(u, c.booking_id);
+      const a = (c.attachments || [])[intOr(q.i, 0)];
+      if (!a || !a.whatsappMedia) throw fail(404, 'That message has no WhatsApp file.');
+      const m = await require('../lib/whatsapp').media(a.whatsappMedia);
+      const name = String(a.name || 'whatsapp-file').replace(/[^\w.\- ]/g, '_');
+      res.setHeader('Content-Type', m.mime); res.setHeader('Content-Disposition', `inline; filename="${name}"`); res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.statusCode = 200; return res.end(m.buf);
+    }
     if (q.status) {
       const ms = require('../lib/mail-sync'), st = await ms.state();
       return res.json({ mail: { configured: ms.configured(), lastRun: st.lastRun || null, error: st.lastError || null, last: st.lastResult || null, mailbox: process.env.SMTP_USER || null },
@@ -108,6 +121,10 @@ module.exports = route({
       const r = await require('../lib/whatsapp').connectWebhook();
       await audit.record(db.q, { user: u, action: 'whatsapp-webhook', entity: 'settings', after: { provider: 'Click Connect' } });
       return res.json(r);
+    }
+    if (b.action === 'wa-meta-check') {
+      if (!has(u, 'users.manage')) throw fail(403, 'Only the Admin checks the WhatsApp connection.');
+      return res.json(await require('../lib/whatsapp').metaCheck());
     }
     if (b.action === 'wa-templates') {
       if (!(has(u, 'users.manage') || has(u, 'demand.approve') || has(u, 'booking.approve'))) throw fail(403, 'Your role does not allow this.');
