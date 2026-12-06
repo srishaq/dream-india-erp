@@ -3,6 +3,8 @@
   const app = document.getElementById('app');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (sel, root = document) => root.querySelector(sel);
+  // a file a buyer sent on WhatsApp (Meta keeps it 30 days): opened through the ERP, which holds the WhatsApp token
+  const waMediaUrl = (commId, i) => `/api/comms?wamedia=${encodeURIComponent(commId)}&i=${i}`;
   const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
   let me = null;
 
@@ -2088,7 +2090,7 @@
     const r = d.run, W = d.whatsapp || {}, Lt = d.letters;
     const total = d.rows.reduce((a, x) => a + toNum(x.amount), 0), gst = d.rows.reduce((a, x) => a + toNum(x.gst), 0);
     const edit = anyOf('demand.raise', 'demand.approve') && r.status !== 'cancelled';
-    const waLine = !W.connected ? '<span class="bad-t">WhatsApp is not connected to the ERP yet</span>, so letters go by email only. It needs the Click Connect API key and sender number added in Vercel (CCM_API_KEY, CCM_SENDER).'
+    const waLine = !W.connected ? '<span class="bad-t">WhatsApp is not connected to the ERP yet</span>, so letters go by email only. It needs the WhatsApp keys added in Vercel (Click Connect, or Meta directly: see Set-up → Inbox).'
       : !W.template ? '<span class="bad-t">No WhatsApp template is set in Letter settings.</span>'
       : `WhatsApp through ${esc(W.provider)}: the demand letter PDF${d.attach ? ' with the certificate' : ''} goes to every buyer's mobile${W.live ? '' : ` (test version: only to ${esc(W.testMobile || 'the test mobile in Letter settings')})`}.`;
     $('#page').innerHTML = `<p class="crumbs"><a href="#/demands">Stages & demands</a> › ${esc(r.building || '')} · ${esc(r.stage_name)}</p>
@@ -3109,7 +3111,7 @@
   const chIcon = (c) => (c.channel === 'whatsapp' ? 'WhatsApp' : 'Email') + (c.direction === 'in' ? ' from buyer' : ' sent');
   const tick = (d) => ({ sent: '✓', delivered: '✓✓', read: '✓✓ read', failed: 'failed' }[d] || '');
   function msgHtml(c, opts = {}) {
-    const att = (c.attachments || []).map((a) => a.docId ? `<button class="link small" data-doc="${a.docId}" data-n="${esc(a.name)}">📎 ${esc(a.name)}</button>` : a.url ? `<a class="small" href="${esc(a.url)}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a>` : `<span class="small muted">📎 ${esc(a.name)}${a.note ? ' (' + esc(a.note) + ')' : ''}</span>`).join(' ');
+    const att = (c.attachments || []).map((a, i) => a.docId ? `<button class="link small" data-doc="${a.docId}" data-n="${esc(a.name)}">📎 ${esc(a.name)}</button>` : (a.url || a.whatsappMedia) ? `<a class="small" href="${esc(a.url || waMediaUrl(c.id, i))}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a>` : `<span class="small muted">📎 ${esc(a.name)}${a.note ? ' (' + esc(a.note) + ')' : ''}</span>`).join(' ');
     const long = (c.body || '').length > 420;
     return `<div class="msg ${c.direction} ${c.read_at || c.direction === 'out' ? '' : 'unread'}" data-id="${c.id}" title="Click to see the full message" style="cursor:pointer">
       <div class="msg-h"><b>${chIcon(c)}</b>${opts.unit && c.unit_no ? ` · <a href="#/booking/${c.booking_id}">${esc(c.unit_no)}</a>` : ''} · <span class="muted">${fmtDate(c.sent_at)}</span>
@@ -3124,7 +3126,7 @@
   function msgDetail(c) {
     const wa = c.channel === 'whatsapp', out = c.direction === 'out';
     const st = { sent: 'Sent (one tick)', delivered: 'Delivered (two ticks)', read: 'Read by the buyer (blue ticks)', failed: 'Failed: not delivered' }[c.delivery] || c.delivery || '';
-    const att = (c.attachments || []).map((a) => `<li>${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a>` : a.docId ? `<button class="link" data-doc="${a.docId}" data-n="${esc(a.name)}">📎 ${esc(a.name)}</button>` : `📎 ${esc(a.name)}${a.note ? ' (' + esc(a.note) + ')' : ''}`}</li>`).join('');
+    const att = (c.attachments || []).map((a, i) => `<li>${(a.url || a.whatsappMedia) ? `<a href="${esc(a.url || waMediaUrl(c.id, i))}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a>` : a.docId ? `<button class="link" data-doc="${a.docId}" data-n="${esc(a.name)}">📎 ${esc(a.name)}</button>` : `📎 ${esc(a.name)}${a.note ? ' (' + esc(a.note) + ')' : ''}`}</li>`).join('');
     const row = (k, v) => (v ? `<tr><td class="muted" style="width:120px">${k}</td><td>${v}</td></tr>` : '');
     const dl = dialog(`<h2>${chIcon(c)}</h2>
       <table class="small" style="margin-bottom:10px">${row('When', esc(fmtDate(c.sent_at)))}${row(out ? 'To' : 'From', esc(out ? c.to_addr || '' : c.from_addr || ''))}${row(out ? 'Sent by' : 'To', esc(out ? c.sent_by_name || 'The ERP, by itself' : c.to_addr || ''))}
@@ -3468,7 +3470,7 @@
       : m.error ? `<span class="bad-t">Last check of ${esc(m.mailbox || 'the mailbox')} failed: ${esc(m.error)}</span>` : `Replies are read from ${esc(m.mailbox || 'the mailbox')} every 5 minutes${m.lastRun ? ' · last checked ' + fmtDate(m.lastRun) : ''}.`;
     $('#page').innerHTML = `<div class="page-head"><div><h1>Communication inbox</h1><p class="muted">Buyers' email replies and WhatsApps. Each one is also kept in the buyer's Communication record on their booking. A message the ERP could not match to a flat waits here until you link it.</p></div>
         <div class="actions" style="margin:0">${st.canSync && m.configured ? '<button class="ghost" id="cmSync">Check the mailbox now</button>' : ''}</div></div>
-      <div class="panel"><p class="small">${mailLine}<br>WhatsApp: ${st.whatsapp.configured ? 'connected through ' + esc(st.whatsapp.provider) : 'not connected yet'}.${st.whatsapp.ccm ? (st.whatsapp.hook && st.whatsapp.hook.key !== 'ccm-webhook-error' ? ' Replies and delivery ticks come in (webhook connected ' + fmtDate(st.whatsapp.hook.done_at) + ').' : st.whatsapp.hook ? ` <span class="bad-t">The webhook could not be connected: ${esc(st.whatsapp.hook.info.error)}</span>` : ' The webhook connects by itself within 5 minutes.') : ''}${st.whatsapp.ccm && me.perms.includes('users.manage') ? ' <button class="ghost small" id="waHook">Connect the WhatsApp webhook</button>' : ''}</p>
+      <div class="panel"><p class="small">${mailLine}<br>WhatsApp: ${st.whatsapp.configured ? 'connected through ' + esc(st.whatsapp.provider) : 'not connected yet'}.${st.whatsapp.ccm ? (st.whatsapp.hook && st.whatsapp.hook.key !== 'ccm-webhook-error' ? ' Replies and delivery ticks come in (webhook connected ' + fmtDate(st.whatsapp.hook.done_at) + ').' : st.whatsapp.hook ? ` <span class="bad-t">The webhook could not be connected: ${esc(st.whatsapp.hook.info.error)}</span>` : ' The webhook connects by itself within 5 minutes.') : ''}${st.whatsapp.ccm && me.perms.includes('users.manage') ? ' <button class="ghost small" id="waHook">Connect the WhatsApp webhook</button>' : ''}${me.perms.includes('users.manage') ? ' <button class="ghost small" id="waMeta">Check the Meta connection</button>' : ''}</p><div id="waMetaOut"></div>
         <div class="kpis"><button type="button" class="kpi kbtn ${d.counts.new ? 'bad' : ''}" data-goto="new" title="Show the messages nobody has read yet"><b>${esc(d.counts.new)}</b><span>not read yet →</span></button><button type="button" class="kpi kbtn ${d.counts.unmatched ? 'bad' : ''}" data-goto="unmatched" title="Show the messages the ERP could not match to a flat"><b>${esc(d.counts.unmatched)}</b><span>to link to a flat →</span></button></div></div>
       ${st.canTeams ? `<details class="panel cm-teams" ${Object.values(st.teams || {}).some((x) => (x || []).length) ? '' : 'open'}><summary><h2 style="display:inline">CRM teams</h2> <span class="small muted">${['A', 'B'].map((w) => `${w} Wing: ${esc(st.crmUsers.filter((x) => (st.teams[w] || []).map(Number).includes(x.id)).map((x) => x.name).join(', ') || 'nobody yet')}`).join(' · ')} · tap to change</span></summary><p class="small muted">Who is told when a buyer replies. Everyone ticked for a wing gets the reply on their own Daily To-Do, the red badge at the top, and an email to their own address (set on Logins). A flat can also be given to one person on its booking page.</p>
         <div class="two">${['A', 'B'].map((w) => `<div><b>${w} Wing</b>${st.crmUsers.map((x) => `<label class="check"><input type="checkbox" data-w="${w}" value="${x.id}" ${(st.teams[w] || []).map(Number).includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`).join('')}</div>
@@ -3478,6 +3480,23 @@
     wireMsgs($('#cml'), d.rows);
     document.querySelectorAll('.tab[data-t]').forEach((t) => (t.onclick = () => { store.set('erp_cmf', t.dataset.t); comms(); }));
     document.querySelectorAll('[data-goto]').forEach((t) => (t.onclick = () => { store.set('erp_cmf', t.dataset.goto); comms(); }));
+    if ($('#waMeta')) $('#waMeta').onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        const r = await api('/api/comms', { action: 'wa-meta-check' });
+        const opts = (r.approved || []).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+        const lt = (r.used || []).map((t) => `<tr><td>${esc(t.name)}<br><span class="muted">${t.where.map(esc).join(', ')}</span></td><td>${t.onMeta ? `<span class="good-t">Ready on Meta</span>${t.metaName ? ' as ' + esc(t.metaName) : ''}` : `<span class="bad-t">Not on Meta</span>`}</td>
+          <td><select data-wamap="${esc(t.name)}"><option value="">${t.metaName ? 'Use the same name' : 'Same name (default)'}</option>${opts}</select></td></tr>`).join('');
+        $('#waMetaOut').innerHTML = `<div class="panel small"><b>Meta (WhatsApp Cloud API)</b><br>${r.missing && r.missing.length ? `Still to add in Vercel: ${r.missing.map(esc).join(', ')}.<br>` : ''}${r.error ? `<span class="bad-t">${esc(r.error)}</span><br>` : ''}${r.number ? `Number ${esc(r.number)} · ${esc(r.name || '')} · quality ${esc(r.quality || '–')} · limit ${esc(r.tier || '–')} · ${r.templates} approved templates.<br>` : ''}${r.active ? 'The ERP is sending through Meta now.' : r.number ? (r.allReady ? '<span class="good-t">Everything is ready.</span> Set WHATSAPP_PROVIDER=meta in Vercel to switch.' : 'Some templates the ERP uses are not on the Meta account yet: pick the Meta template for each, or get it approved.') : ''}
+          ${lt ? `<div class="tbl" style="margin-top:8px"><table class="small"><tr><th>Template the ERP uses</th><th>On Meta</th><th>Send as</th></tr>${lt}</table></div><button class="small" id="waMapSave" style="margin-top:8px">Save template names</button>` : ''}</div>`;
+        $('#waMetaOut').querySelectorAll('select[data-wamap]').forEach((sel) => { const t = (r.used || []).find((x) => x.name === sel.dataset.wamap); if (t && t.metaName) sel.value = t.metaName; });
+        if ($('#waMapSave')) $('#waMapSave').onclick = async () => {
+          const names = {}; $('#waMetaOut').querySelectorAll('select[data-wamap]').forEach((sel) => { names[sel.dataset.wamap] = sel.value; });
+          try { await api('/api/comms', { action: 'wa-meta-map', names }); toast('Saved. Check again to see the result.'); $('#waMeta').click(); } catch (x) { alert(x.message); }
+        };
+      } catch (x) { alert(x.message); }
+      e.target.disabled = false;
+    };
     if ($('#waHook')) $('#waHook').onclick = async (e) => { e.target.disabled = true; try { const r = await api('/api/comms', { action: 'wa-webhook' }); toast('Click Connect will now send WhatsApp replies and delivery ticks to the ERP.', 6000); } catch (x) { alert(x.message); } e.target.disabled = false; };
     if ($('#cmTeams')) $('#cmTeams').onclick = async () => { const teams = { A: [], B: [] }; document.querySelectorAll('[data-w]:checked').forEach((x) => teams[x.dataset.w].push(+x.value)); await api('/api/comms', { action: 'teams', teams }); toast('CRM teams saved.'); };
     if ($('#cmSync')) $('#cmSync').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'Checking…'; try { const r = await api('/api/comms', { action: 'sync' }); toast(r.ok ? `Checked ${r.looked} new emails: ${r.saved} saved, ${r.inbox} to link.` : r.error || r.reason); } catch (x) { alert(x.message); } comms(); };
