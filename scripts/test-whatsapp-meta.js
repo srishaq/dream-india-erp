@@ -8,7 +8,14 @@ const path = require('path');
 // stub the database and the buyer record, before lib/whatsapp.js loads them
 const recorded = [];
 const stub = (file, exp) => { const p = path.join(__dirname, '..', 'lib', file); require.cache[require.resolve(p)] = { id: p, filename: p, loaded: true, exports: exp }; };
-stub('db.js', { configured: () => true, q: async () => [], one: async () => null, tx: async () => {}, script: async () => {} });
+const settings = { staff_alerts: { approvalTemplate: 'pr_approval_x1', summaryTemplate: '' }, security: { waOtpTemplate: 'login_code_ccm9' }, canva: { templates: { post: 'DAFabc' } } };
+stub('db.js', { configured: () => true, tx: async () => {}, script: async () => {},
+  q: async (sql, args) => {
+    if (/from settings where key not in/.test(sql)) return Object.entries(settings).filter(([k]) => !['canva', 'whatsapp_meta'].includes(k)).map(([key, value]) => ({ key, value }));
+    if (/insert into settings/.test(sql)) { settings.whatsapp_meta = args[0]; return []; }
+    return [];
+  },
+  one: async (sql) => (/key = 'whatsapp_meta'/.test(sql) ? (settings.whatsapp_meta ? { value: settings.whatsapp_meta } : null) : null) });
 const realComms = require('../lib/comms');
 realComms.record = async (m) => { recorded.push(m); return recorded.length; };
 
@@ -22,6 +29,8 @@ const fake = http.createServer((req, res) => {
       { name: '_payment_reminder_ez5id4srp9imksxn', status: 'APPROVED', category: 'UTILITY', language: 'en_US', components: [{ type: 'BODY', text: 'Dear {{1}}, Rs {{2}} for {{3}} is due on {{4}}.' }] },
       { name: 'demand_letter_with_pdf_te8kcpza2kv8bpr4', status: 'APPROVED', category: 'UTILITY', language: 'en', components: [{ type: 'HEADER', format: 'DOCUMENT' }, { type: 'BODY', text: 'Dear {{1}}, demand for {{2}}' }] },
       { name: 'old_one', status: 'REJECTED', category: 'MARKETING', language: 'hi', components: [] },
+      { name: 'pr_approval_x1', status: 'APPROVED', category: 'UTILITY', language: 'en', components: [{ type: 'BODY', text: '{{1}} {{2}}' }] },
+      { name: 'staff_login_code', status: 'APPROVED', category: 'AUTHENTICATION', language: 'en_US', components: [{ type: 'BODY', text: '{{1}} is your code' }] },
     ] }));
     if (u.startsWith('/PHONE1?fields')) return res.end(JSON.stringify({ display_phone_number: '+91 90000 00000', verified_name: 'Dream India Realty', quality_rating: 'GREEN', messaging_limit_tier: 'TIER_1K' }));
     if (u === '/PHONE1/messages') { sent.push(JSON.parse(b)); return res.end(JSON.stringify({ messages: [{ id: 'wamid.' + sent.length }] })); }
@@ -41,17 +50,27 @@ const fake = http.createServer((req, res) => {
   // Click Connect keys still in Vercel: Click Connect sends, Meta can already be checked
   assert.equal(wa.provider(), 'Click Connect');
   let c = await wa.metaCheck();
-  assert.equal(c.active, false); assert.equal(c.number, '+91 90000 00000'); assert.equal(c.templates, 2); assert.equal(c.ready, true);
+  assert.equal(c.active, false); assert.equal(c.number, '+91 90000 00000'); assert.equal(c.templates, 4); assert.equal(c.ready, true);
   assert.ok(c.letterTemplates.find((t) => t.name === '_payment_reminder_ez5id4srp9imksxn').onMeta);
   assert.ok(!c.letterTemplates.find((t) => t.name === '_registration_appointment_blpcy1tv8jipqfnb').onMeta);
-  console.log('ok  Meta check while Click Connect is live');
+  // every template the ERP uses is listed, Canva ids are not, and one is missing on Meta
+  assert.ok(c.used.find((t) => t.name === 'pr_approval_x1' && t.onMeta && t.where.includes('staff_alerts.approvalTemplate')));
+  assert.ok(c.used.find((t) => t.name === 'login_code_ccm9' && !t.onMeta));
+  assert.ok(!c.used.find((t) => t.name === 'DAFabc')); assert.equal(c.allReady, false);
+  console.log('ok  Meta check while Click Connect is live: every template the ERP uses is listed');
+
+  // the Admin points the Click Connect login-code template at its Meta name
+  await wa.saveNameMap({ login_code_ccm9: 'staff_login_code', bad: 'Not A Name' });
+  c = await wa.metaCheck();
+  assert.ok(c.used.find((t) => t.name === 'login_code_ccm9' && t.onMeta && t.metaName === 'staff_login_code'));
+  console.log('ok  template mapped to its Meta name');
 
   // the switch: one setting
   process.env.WHATSAPP_PROVIDER = 'meta';
   assert.equal(wa.provider(), 'Meta'); assert.equal(wa.ccm(), false);
   c = await wa.metaCheck(); assert.equal(c.active, true);
   const tl = await wa.templates();
-  assert.equal(tl.length, 3); assert.equal(tl[0].vars, 4); assert.equal(tl[0].id, '_payment_reminder_ez5id4srp9imksxn');
+  assert.equal(tl.length, 5); assert.equal(tl[0].vars, 4); assert.equal(tl[0].id, '_payment_reminder_ez5id4srp9imksxn');
   console.log('ok  switched to Meta; template list from the WhatsApp account');
 
   // a template goes in the language it was approved in (en_US here, not the default en)
@@ -65,6 +84,11 @@ const fake = http.createServer((req, res) => {
   await wa.sendStaff({ phone: '9000777044', template: 'demand_letter_with_pdf_te8kcpza2kv8bpr4', params: ['x\ny', 'z'] });
   assert.equal(sent[1].template.language.code, 'en'); assert.equal(sent[1].template.components[0].parameters[0].text, 'x y');
   console.log('ok  staff template through Meta');
+
+  // a login code goes out under the mapped Meta name, in its approved language
+  await wa.send({ phone: '9000777044', template: 'login_code_ccm9', params: ['123456'], loginCode: true });
+  assert.equal(sent[2].template.name, 'staff_login_code'); assert.equal(sent[2].template.language.code, 'en_US');
+  console.log('ok  login code through Meta under the mapped name');
 
   // a photo a buyer sent: fetched from Meta with the token
   const m = await wa.media('12345');

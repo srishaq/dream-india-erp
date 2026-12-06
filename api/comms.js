@@ -126,6 +126,13 @@ module.exports = route({
       if (!has(u, 'users.manage')) throw fail(403, 'Only the Admin checks the WhatsApp connection.');
       return res.json(await require('../lib/whatsapp').metaCheck());
     }
+    if (b.action === 'wa-meta-map') {
+      if (!has(u, 'users.manage')) throw fail(403, 'Only the Admin sets the WhatsApp template names.');
+      const wa = require('../lib/whatsapp'), before = await wa.nameMap();
+      const after = await wa.saveNameMap({ ...before, ...(b.names && typeof b.names === 'object' ? b.names : {}) });
+      await audit.record(db.q, { user: u, action: 'whatsapp-meta-names', entity: 'settings', entityId: 'whatsapp_meta', before, after });
+      return res.json({ ok: true, names: after });
+    }
     if (b.action === 'wa-templates') {
       if (!(has(u, 'users.manage') || has(u, 'demand.approve') || has(u, 'booking.approve'))) throw fail(403, 'Your role does not allow this.');
       return res.json({ templates: await require('../lib/whatsapp').templates() });

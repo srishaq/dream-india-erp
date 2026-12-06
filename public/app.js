@@ -2090,7 +2090,7 @@
     const r = d.run, W = d.whatsapp || {}, Lt = d.letters;
     const total = d.rows.reduce((a, x) => a + toNum(x.amount), 0), gst = d.rows.reduce((a, x) => a + toNum(x.gst), 0);
     const edit = anyOf('demand.raise', 'demand.approve') && r.status !== 'cancelled';
-    const waLine = !W.connected ? '<span class="bad-t">WhatsApp is not connected to the ERP yet</span>, so letters go by email only. It needs the Click Connect API key and sender number added in Vercel (CCM_API_KEY, CCM_SENDER).'
+    const waLine = !W.connected ? '<span class="bad-t">WhatsApp is not connected to the ERP yet</span>, so letters go by email only. It needs the WhatsApp keys added in Vercel (Click Connect, or Meta directly: see Set-up → Inbox).'
       : !W.template ? '<span class="bad-t">No WhatsApp template is set in Letter settings.</span>'
       : `WhatsApp through ${esc(W.provider)}: the demand letter PDF${d.attach ? ' with the certificate' : ''} goes to every buyer's mobile${W.live ? '' : ` (test version: only to ${esc(W.testMobile || 'the test mobile in Letter settings')})`}.`;
     $('#page').innerHTML = `<p class="crumbs"><a href="#/demands">Stages & demands</a> › ${esc(r.building || '')} · ${esc(r.stage_name)}</p>
@@ -3484,8 +3484,16 @@
       e.target.disabled = true;
       try {
         const r = await api('/api/comms', { action: 'wa-meta-check' });
-        const lt = (r.letterTemplates || []).map((t) => `<li>${esc(t.name)}: ${t.onMeta ? '<span class="good-t">approved on Meta</span>' : '<span class="bad-t">not on the Meta account yet</span>'}</li>`).join('');
-        $('#waMetaOut').innerHTML = `<div class="panel small"><b>Meta (WhatsApp Cloud API)</b><br>${r.missing && r.missing.length ? `Still to add in Vercel: ${r.missing.map(esc).join(', ')}.<br>` : ''}${r.error ? `<span class="bad-t">${esc(r.error)}</span><br>` : ''}${r.number ? `Number ${esc(r.number)} · ${esc(r.name || '')} · quality ${esc(r.quality || '–')} · limit ${esc(r.tier || '–')} · ${r.templates} approved templates.<br>` : ''}${r.active ? 'The ERP is sending through Meta now.' : r.number ? 'Ready to switch: set WHATSAPP_PROVIDER=meta in Vercel once the number has moved.' : ''}${lt ? `<ul>${lt}</ul>` : ''}</div>`;
+        const opts = (r.approved || []).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+        const lt = (r.used || []).map((t) => `<tr><td>${esc(t.name)}<br><span class="muted">${t.where.map(esc).join(', ')}</span></td><td>${t.onMeta ? `<span class="good-t">Ready on Meta</span>${t.metaName ? ' as ' + esc(t.metaName) : ''}` : `<span class="bad-t">Not on Meta</span>`}</td>
+          <td><select data-wamap="${esc(t.name)}"><option value="">${t.metaName ? 'Use the same name' : 'Same name (default)'}</option>${opts}</select></td></tr>`).join('');
+        $('#waMetaOut').innerHTML = `<div class="panel small"><b>Meta (WhatsApp Cloud API)</b><br>${r.missing && r.missing.length ? `Still to add in Vercel: ${r.missing.map(esc).join(', ')}.<br>` : ''}${r.error ? `<span class="bad-t">${esc(r.error)}</span><br>` : ''}${r.number ? `Number ${esc(r.number)} · ${esc(r.name || '')} · quality ${esc(r.quality || '–')} · limit ${esc(r.tier || '–')} · ${r.templates} approved templates.<br>` : ''}${r.active ? 'The ERP is sending through Meta now.' : r.number ? (r.allReady ? '<span class="good-t">Everything is ready.</span> Set WHATSAPP_PROVIDER=meta in Vercel to switch.' : 'Some templates the ERP uses are not on the Meta account yet: pick the Meta template for each, or get it approved.') : ''}
+          ${lt ? `<div class="tbl" style="margin-top:8px"><table class="small"><tr><th>Template the ERP uses</th><th>On Meta</th><th>Send as</th></tr>${lt}</table></div><button class="small" id="waMapSave" style="margin-top:8px">Save template names</button>` : ''}</div>`;
+        $('#waMetaOut').querySelectorAll('select[data-wamap]').forEach((sel) => { const t = (r.used || []).find((x) => x.name === sel.dataset.wamap); if (t && t.metaName) sel.value = t.metaName; });
+        if ($('#waMapSave')) $('#waMapSave').onclick = async () => {
+          const names = {}; $('#waMetaOut').querySelectorAll('select[data-wamap]').forEach((sel) => { names[sel.dataset.wamap] = sel.value; });
+          try { await api('/api/comms', { action: 'wa-meta-map', names }); toast('Saved. Check again to see the result.'); $('#waMeta').click(); } catch (x) { alert(x.message); }
+        };
       } catch (x) { alert(x.message); }
       e.target.disabled = false;
     };
