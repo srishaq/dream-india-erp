@@ -4151,22 +4151,23 @@
     const BK = { signature: 'Prime (Dream Signature)', aspire: 'DIB (Dream Aspire)', legacy: 'DIB (Dream Legacy)' };
     if (!icPair || !M.pairs.some((p) => p.key === icPair)) icPair = M.pairs[0].key;
     const P = M.pairs.find((p) => p.key === icPair); if (icSide >= P.sides.length) icSide = 0;
+    const poss = (n) => (/s$/i.test(n) ? n + "'" : n + "'s");
     const owes = (p, s) => (Math.abs(s.balance) < 1 ? 'Square' : s.balance > 0 ? `${nm(p.b)} owes ${nm(p.a)}` : `${nm(p.a)} owes ${nm(p.b)}`);
     const card = (p) => { const s = p.sides[0] || { sent: 0, back: 0, balance: 0, n: 0, books: '' };
-      return `<button type="button" class="panel ic-card ${p.key === icPair ? 'on' : ''}" data-icp="${esc(p.key)}" style="text-align:left;cursor:pointer;border:${p.key === icPair ? '2px solid var(--accent, #1d4ed8)' : '1px solid var(--line, #ddd)'}">
-        <div class="muted small">${esc(nm(p.a))} ↔ ${esc(nm(p.b))}${p.sides.length > 1 ? '' : ` · per ${esc(s.books || C[p.a].name)}'s books`}</div>
+      return `<div role="button" tabindex="0" class="panel ic-card ${p.key === icPair ? 'on' : ''}" data-icp="${esc(p.key)}" style="text-align:left;cursor:pointer;margin:0;border:${p.key === icPair ? '2px solid var(--accent, #1d4ed8)' : '1px solid var(--line, #ddd)'}">
+        <div class="muted small">${esc(nm(p.a))} ↔ ${esc(nm(p.b))}${p.sides.length > 1 ? '' : ` · per ${esc(poss(s.books || C[p.a].name))} books`}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:6px">
           <span class="small">${esc(nm(p.a))} → ${esc(nm(p.b))}</span><b class="num">${amt(s.sent)}</b>
           <span class="small">${esc(nm(p.b))} → ${esc(nm(p.a))} (returned)</span><b class="num">${amt(s.back)}</b>
           <span class="small">Balance</span><b class="num" style="color:${Math.abs(s.balance) < 1 ? 'inherit' : '#B42318'}">${amt(Math.abs(s.balance))}</b></div>
-        <div class="small muted" style="margin-top:4px">${esc(owes(p, s))}${p.recon && Math.abs(p.recon.diff) >= 1 ? ` · the two books differ by ${esc(cInr(Math.abs(p.recon.diff)))}` : ''}</div></button>`; };
+        <div class="small muted" style="margin-top:4px">${esc(owes(p, s))}${p.recon && Math.abs(p.recon.diff) >= 1 ? ` · the two books differ by ${esc(cInr(Math.abs(p.recon.diff)))}` : ''}</div></div>`; };
     const main = M.pairs.filter((p) => p.main), other = M.pairs.filter((p) => !p.main);
     $('#page').innerHTML = `<div class="page-head"><div><h1>Inter-company transfers</h1><p class="muted">Money between the group's companies, from each company's bank registers (Receipts and Payments Out), so it moves with every day's bank statements. A row counts when its head, payee or the bank narration names the other company. Bank registers up to: ${Object.entries(M.upto).map(([b, d]) => `${esc(BK[b] || b)} ${fmtD(d)}`).join(' · ')}.</p></div>
       <div class="actions"><button class="ghost" id="icXl">Download Excel</button><button class="ghost" id="icRe">Refresh</button></div></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">${main.map(card).join('')}</div>
       ${other.length ? `<h3 style="margin:16px 0 6px">Other group companies</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">${other.map(card).join('')}</div>` : ''}
       <div id="icBody" style="margin-top:14px"></div>`;
-    document.querySelectorAll('[data-icp]').forEach((b) => (b.onclick = () => { icPair = b.dataset.icp; icSide = 0; icPage(); }));
+    document.querySelectorAll('[data-icp]').forEach((b) => { b.onclick = () => { icPair = b.dataset.icp; icSide = 0; icPage(); }; b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.onclick(); } }; });
     $('#icRe').onclick = () => icPage(true);
     $('#icXl').onclick = () => { location.href = '/api/intercompany?xlsx=1'; };
     const S = P.sides[icSide];
@@ -4176,14 +4177,14 @@
     const recon = P.recon ? `<div class="panel" style="margin-bottom:10px"><b>Both companies' books</b>
         <div class="table-wrap" style="margin-top:6px"><table><tr><th>As per the books of</th><th class="num">${esc(A)} → ${esc(B)}</th><th class="num">${esc(B)} → ${esc(A)}</th><th class="num">Balance</th><th class="num">Entries</th></tr>
         ${P.sides.map((s) => `<tr><td>${esc(s.books)}</td><td class="num">${amt(s.sent)}</td><td class="num">${amt(s.back)}</td><td class="num"><b>${amt(s.balance)}</b></td><td class="num">${s.n}</td></tr>`).join('')}</table></div>
-        <p class="small muted" style="margin:6px 0 0">${P.recon.matched} transfer${P.recon.matched === 1 ? '' : 's'} are in both books (same amount, within 5 days). Only in ${esc(P.sides[0].books)}'s books: ${P.recon.onlyA} (${esc(cInr(P.recon.onlyAAmt))}). Only in ${esc((P.sides[1] || {}).books || '')}'s books: ${P.recon.onlyB} (${esc(cInr(P.recon.onlyBAmt))}). The rows marked "not in the other books" below are the ones to look at.</p></div>` : '';
+        <p class="small muted" style="margin:6px 0 0">${P.recon.matched} transfer${P.recon.matched === 1 ? '' : 's'} are in both books (same amount, within 5 days). Only in ${esc(poss(P.sides[0].books))} books: ${P.recon.onlyA} (${esc(cInr(P.recon.onlyAAmt))}). Only in ${esc(poss((P.sides[1] || {}).books || ''))} books: ${P.recon.onlyB} (${esc(cInr(P.recon.onlyBAmt))}). The rows marked "not in the other books" below are the ones to look at.</p></div>` : '';
     const views = [['ledger', 'Ledger'], ['fy', 'By year'], ['month', 'By month']];
     body.innerHTML = `${recon}<div class="panel"><div class="row" style="align-items:end">
         ${P.sides.length > 1 ? `<div><label>As per the books of</label><select id="icSd">${P.sides.map((s, i) => `<option value="${i}" ${i === icSide ? 'selected' : ''}>${esc(s.books)}</option>`).join('')}</select></div>` : `<div><label>As per the books of</label><div>${esc(S.books)}</div></div>`}
         <div><label>Show</label><div class="chips">${views.map(([k, l]) => `<button class="chip ${k === icView ? 'on' : ''}" data-icv="${k}">${l}</button>`).join('')}</div></div>
         ${icView === 'ledger' ? `<div><label>Search</label><input id="icQ" placeholder="narration, head, amount"></div>` : ''}</div>
         <div class="kpis" style="margin-top:10px">${kpi(amt(S.sent), `${A} → ${B}`)}${kpi(amt(S.back), `${B} → ${A} (returned)`)}${kpi(amt(Math.abs(S.balance)), owes(P, S), Math.abs(S.balance) >= 1 ? 'warn' : '')}${kpi(String(S.n), 'entries')}</div>
-        ${Object.keys(S.byKind || {}).length > 1 ? `<p class="small muted">Of what ${esc(S.books === C[P.a].name ? A : B)}'s books show going out: ${Object.entries(S.byKind).map(([k, v]) => `${esc(k.toLowerCase())} ${esc(cInr(v))}`).join(', ')}.</p>` : ''}
+        ${Object.keys(S.byKind || {}).length > 1 ? `<p class="small muted">Of what ${esc(poss(S.books === C[P.a].name ? A : B))} books show going out: ${Object.entries(S.byKind).map(([k, v]) => `${esc(k.toLowerCase())} ${esc(cInr(v))}`).join(', ')}.</p>` : ''}
         <div class="table-wrap" id="icT" style="margin-top:10px"></div></div>`;
     if ($('#icSd')) $('#icSd').onchange = (e) => { icSide = +e.target.value; icPage(); };
     document.querySelectorAll('[data-icv]').forEach((b) => (b.onclick = () => { icView = b.dataset.icv; icPage(); }));
