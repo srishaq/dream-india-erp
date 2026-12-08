@@ -31,6 +31,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
   await P('signature', 'PX4', '2026-11-07', 20000, 'Dream India Builders', 'Dream India Builders', 'Dream India Builders Â· ASPIRE EXP housekeeping');
   // Apex; a bounced cheque from Apex is left out; a vendor named Prime Toll is not Prime
   await P('signature', 'PX5', '2026-09-01', 4000000, 'DREAM INDIA APEX', 'DREAM INDIA APEX', 'RTGS APEX');
+  await P('signature', 'PX9', '2026-09-02', 500000, 'Rera Application Fees', 'Rera Application Fees', 'RTGS Dr-UTIB0002924-APEX BUSINESS SOL');
   await R('signature', 'PX6', '2026-09-20', 1000000, 'DREAM INDIA APEX', 'DREAM INDIA APEX', 'CHQ APEX');
   await R('signature', 'PX7', '2026-09-25', 500000, 'DREAM INDIA APEX', 'DREAM INDIA APEX', 'CHQ APEX', 'Bounced');
   await P('aspire', 'AX3', '2026-11-03', 50000, 'Site Expense', 'Prime Toll And Metal', 'NEFT PRIME TOLL');
@@ -50,7 +51,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const ap = M.pairs.find((p) => p.key === 'PRIME|APEX');
     assert.equal(ap.sides.length, 1); assert.equal(ap.sides[0].sent, 4000000); assert.equal(ap.sides[0].back, 1000000); assert.equal(ap.sides[0].balance, 3000000);
     assert.ok(M.pairs.find((p) => p.key === 'DIB|APEX'), 'the third pair is always shown');
-    assert.ok(!JSON.stringify(M).includes('PX8') && !JSON.stringify(M).includes('AX3'), 'own transfers and Prime Toll are not inter-company');
+    assert.ok(!JSON.stringify(M).includes('PX8') && !JSON.stringify(M).includes('AX3') && !JSON.stringify(M).includes('PX9'), 'own transfers and Prime Toll are not inter-company');
     assert.equal(prime.byFy[0].key, 'FY 2026-27'); assert.equal(prime.byMonth.length, 2);
   });
 
