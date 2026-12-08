@@ -21,7 +21,7 @@
     // the browser could not reach the server (a dropped connection, the moment a new release goes live): a read is
     // tried again; a read that hangs is given up after a while and tried once more, so a screen never sits on
     // "Loading…" for ever; then a plain message with Try again instead of the browser's "Failed to fetch" (from Zuri)
-    const wait = /crmfolder=|[?&]view=(todo|checks)|\/api\/(mgmt|books-crm|ca|acc-dashboard)\b/.test(path) ? 45000 : 20000;
+    const wait = /crmfolder=|[?&]view=(todo|checks)|\/api\/(mgmt|books-crm|ca|acc-dashboard|intercompany)\b/.test(path) ? 45000 : 20000;
     let r;
     for (let i = 0; ; i++) {
       const ac = !body && typeof AbortController === 'function' ? new AbortController() : null;
@@ -410,6 +410,7 @@
     { key: 'acc-tax', label: 'Tax & compliance', show: () => can('accounts.view'), href: () => '#/reg-tds' },
     { key: 'acc-sra', label: 'SRA tenants', show: () => can('accounts.view'), href: () => '#/reg-tenants' },
     { key: 'accdash', label: 'Accounts dashboard', show: () => can('accounts.view') },
+    { key: 'intercompany', label: 'Inter-company transfers', show: () => can('accounts.view'), sub: true },
     // the pages inside those tiles (reached through the tabs at the top of each)
     { key: 'balances', label: 'Daily Bank Balance', show: () => can('accounts.view'), sub: true },
     { key: 'bankauto', label: 'Bank Auto Check', show: () => can('accounts.view'), sub: true },
@@ -560,7 +561,7 @@
     if ($('#projAdd')) $('#projAdd').onclick = newProject;
     if (page === 'reg-cancellations' && arg !== 'full' && anyOf('accounts.view', 'audit.tabs')) { try { await cancelledView(); } catch (e) { pageErr(e); } return; }
     if (/^reg-/.test(page || '') && (can('accounts.view') || (can('audit.tabs') && ['reg-recon', 'reg-cancellations'].includes(page)))) { try { await accRegister(page.slice(4)); } catch (e) { pageErr(e); } return; }
-    const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
+    const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, intercompany: icPage, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
     const key = DETAIL[page] && arg ? page : cur.key;
     try { await fn[key](arg ? +arg : undefined); } catch (e) { pageErr(e); }
   }
@@ -641,7 +642,7 @@
     ca: 'GST, TDS payable, RERA quarterly and cash flow, for the CA', accsetup: 'Bank accounts, heads, statement folders and imports', audit: 'Who changed what, and when',
   };
   const PICON = { 'sc-today': 'check', 'sc-flats': 'users', 'sc-inv': 'grid', 'sc-coll': 'rupee', 'acc-today': 'check', 'acc-refunds': 'users', 'acc-books': 'chart', 'sc-dev': 'users', 'sc-con': 'tower', parking: 'grid', 'acc-bank': 'rupee', 'acc-money': 'book', 'acc-tax': 'check', 'acc-sra': 'users', collections: 'chart', flats: 'users', 'sc-calls': 'phone', 'sc-dues': 'book', 'sc-appr': 'check', comms: 'mail', team: 'users', accteam: 'users', sdr: 'rupee', custdocs: 'book', site: 'tower', crmtodo: 'check', acctodo: 'check', training: 'book', dashboard: 'chart', units: 'grid', bookings: 'book', demands: 'tower', receipts: 'rupee', ledgers: 'book', accledgers: 'book', letters: 'mail', followups: 'phone', verify: 'check', prices: 'rupee', partners: 'users',
-    accdash: 'chart', balances: 'rupee', bankauto: 'check', 'reg-cancellations': 'users', bookscrm: 'check', checks: 'check', queries: 'check', dues: 'rupee', audit: 'book', ca: 'chart', accsetup: 'grid' };
+    accdash: 'chart', intercompany: 'rupee', balances: 'rupee', bankauto: 'check', 'reg-cancellations': 'users', bookscrm: 'check', checks: 'check', queries: 'check', dues: 'rupee', audit: 'book', ca: 'chart', accsetup: 'grid' };
   const DEPTS = [
     { key: 'crm', title: 'Sales & CRM', sub: 'Today’s work, every flat and buyer in one place, receipts, collections and the inbox', icon: 'chart', tone: '#2B5C8A', group: 'CRM', more: 'CRM tools',
       sections: [['Every day', ['sc-today', 'sc-flats', 'sc-appr']], ['Sell and collect', ['sc-inv', 'sc-coll', 'partners']]] },
@@ -668,7 +669,7 @@
     'sc-flats': ['Flats & buyers', [['flats', 'Flats & buyers'], ['custdocs', 'Customer documents'], ['verify', 'Data to verify']]],
     'sc-inv': ['Inventory & pricing', [['units', 'Book a flat'], ['prices', 'Price list & cost sheet'], ['parking', 'Parking'], ['targets', 'Sales targets']]],
     'sc-coll': ['Collections', [['collections', 'Collections'], ['dues', 'Dues & actions'], ['receipts', 'Receipts'], ['demands', 'Stages & demands'], ['letters', 'Demand letters']]],
-    'acc-today': ['Today', [['acctodo', 'Today'], ['accdash', 'Dashboard'], ['accteam', 'Dream Chat']]],
+    'acc-today': ['Today', [['acctodo', 'Today'], ['accdash', 'Dashboard'], ['intercompany', 'Inter-company'], ['accteam', 'Dream Chat']]],
     'acc-refunds': ['Refunds & tenants', [['reg-cancellations', 'Cancelled flats & refunds'], ['reg-tenants', 'SRA tenants'], ['reg-rentLinks', 'Rent links']]],
     'acc-books': ['Reports, checks & set-up', [['accreports', 'Reports & Tally'], ['checks', 'Checks'], ['queries', 'Open queries'], ['bookscrm', 'Tally vs CRM'], ['accsetup', 'Banks, heads & import']]],
     'acc-bank': ['Bank', [['balances', 'Daily Bank Balance'], ['bankauto', 'Bank Auto Check'], ['reg-recon', 'Reconciling Items']]],
@@ -4139,6 +4140,68 @@
 
   // ---- Bills & vendor ledger (Mrunali, 5 Dec 2026): every vendor bill with its GST split and TDS, the payments and
   // debit / credit notes against it, and what is outstanding; a vendor's whole ledger; payments still to tie to a bill
+  // ---------- Inter-company transfers (Rafi Sir, 8 Dec 2026): Prime Realtors, Dream India Builders, Dream India Apex and the
+  // other group companies; from the bank registers of each company's books, so it is as fresh as the day's statements ----------
+  let icPair = null, icSide = 0, icView = 'ledger';
+  async function icPage(refresh) {
+    $('#page').innerHTML = '<p class="muted">Working out the transfers…</p>';
+    const M = await api('/api/intercompany' + (refresh === true ? '?refresh=1' : ''));
+    const amt = (v) => (Math.abs(v) < 0.5 ? '—' : inr(v));
+    const C = M.companies, nm = (k) => C[k].short;
+    const BK = { signature: 'Prime (Dream Signature)', aspire: 'DIB (Dream Aspire)', legacy: 'DIB (Dream Legacy)' };
+    if (!icPair || !M.pairs.some((p) => p.key === icPair)) icPair = M.pairs[0].key;
+    const P = M.pairs.find((p) => p.key === icPair); if (icSide >= P.sides.length) icSide = 0;
+    const owes = (p, s) => (Math.abs(s.balance) < 1 ? 'Square' : s.balance > 0 ? `${nm(p.b)} owes ${nm(p.a)}` : `${nm(p.a)} owes ${nm(p.b)}`);
+    const card = (p) => { const s = p.sides[0] || { sent: 0, back: 0, balance: 0, n: 0, books: '' };
+      return `<button type="button" class="panel ic-card ${p.key === icPair ? 'on' : ''}" data-icp="${esc(p.key)}" style="text-align:left;cursor:pointer;border:${p.key === icPair ? '2px solid var(--accent, #1d4ed8)' : '1px solid var(--line, #ddd)'}">
+        <div class="muted small">${esc(nm(p.a))} ↔ ${esc(nm(p.b))}${p.sides.length > 1 ? '' : ` · per ${esc(s.books || C[p.a].name)}'s books`}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:6px">
+          <span class="small">${esc(nm(p.a))} → ${esc(nm(p.b))}</span><b class="num">${amt(s.sent)}</b>
+          <span class="small">${esc(nm(p.b))} → ${esc(nm(p.a))} (returned)</span><b class="num">${amt(s.back)}</b>
+          <span class="small">Balance</span><b class="num" style="color:${Math.abs(s.balance) < 1 ? 'inherit' : '#B42318'}">${amt(Math.abs(s.balance))}</b></div>
+        <div class="small muted" style="margin-top:4px">${esc(owes(p, s))}${p.recon && Math.abs(p.recon.diff) >= 1 ? ` · the two books differ by ${esc(cInr(Math.abs(p.recon.diff)))}` : ''}</div></button>`; };
+    const main = M.pairs.filter((p) => p.main), other = M.pairs.filter((p) => !p.main);
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Inter-company transfers</h1><p class="muted">Money between the group's companies, from each company's bank registers (Receipts and Payments Out), so it moves with every day's bank statements. A row counts when its head, payee or the bank narration names the other company. Bank registers up to: ${Object.entries(M.upto).map(([b, d]) => `${esc(BK[b] || b)} ${fmtD(d)}`).join(' · ')}.</p></div>
+      <div class="actions"><button class="ghost" id="icXl">Download Excel</button><button class="ghost" id="icRe">Refresh</button></div></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">${main.map(card).join('')}</div>
+      ${other.length ? `<h3 style="margin:16px 0 6px">Other group companies</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">${other.map(card).join('')}</div>` : ''}
+      <div id="icBody" style="margin-top:14px"></div>`;
+    document.querySelectorAll('[data-icp]').forEach((b) => (b.onclick = () => { icPair = b.dataset.icp; icSide = 0; icPage(); }));
+    $('#icRe').onclick = () => icPage(true);
+    $('#icXl').onclick = () => { location.href = '/api/intercompany?xlsx=1'; };
+    const S = P.sides[icSide];
+    const body = $('#icBody');
+    if (!S) { body.innerHTML = '<div class="panel"><p class="muted">No transfers between these two in the registers.</p></div>'; return; }
+    const A = nm(P.a), B = nm(P.b);
+    const recon = P.recon ? `<div class="panel" style="margin-bottom:10px"><b>Both companies' books</b>
+        <div class="table-wrap" style="margin-top:6px"><table><tr><th>As per the books of</th><th class="num">${esc(A)} → ${esc(B)}</th><th class="num">${esc(B)} → ${esc(A)}</th><th class="num">Balance</th><th class="num">Entries</th></tr>
+        ${P.sides.map((s) => `<tr><td>${esc(s.books)}</td><td class="num">${amt(s.sent)}</td><td class="num">${amt(s.back)}</td><td class="num"><b>${amt(s.balance)}</b></td><td class="num">${s.n}</td></tr>`).join('')}</table></div>
+        <p class="small muted" style="margin:6px 0 0">${P.recon.matched} transfer${P.recon.matched === 1 ? '' : 's'} are in both books (same amount, within 5 days). Only in ${esc(P.sides[0].books)}'s books: ${P.recon.onlyA} (${esc(cInr(P.recon.onlyAAmt))}). Only in ${esc((P.sides[1] || {}).books || '')}'s books: ${P.recon.onlyB} (${esc(cInr(P.recon.onlyBAmt))}). The rows marked "not in the other books" below are the ones to look at.</p></div>` : '';
+    const views = [['ledger', 'Ledger'], ['fy', 'By year'], ['month', 'By month']];
+    body.innerHTML = `${recon}<div class="panel"><div class="row" style="align-items:end">
+        ${P.sides.length > 1 ? `<div><label>As per the books of</label><select id="icSd">${P.sides.map((s, i) => `<option value="${i}" ${i === icSide ? 'selected' : ''}>${esc(s.books)}</option>`).join('')}</select></div>` : `<div><label>As per the books of</label><div>${esc(S.books)}</div></div>`}
+        <div><label>Show</label><div class="chips">${views.map(([k, l]) => `<button class="chip ${k === icView ? 'on' : ''}" data-icv="${k}">${l}</button>`).join('')}</div></div>
+        ${icView === 'ledger' ? `<div><label>Search</label><input id="icQ" placeholder="narration, head, amount"></div>` : ''}</div>
+        <div class="kpis" style="margin-top:10px">${kpi(amt(S.sent), `${A} → ${B}`)}${kpi(amt(S.back), `${B} → ${A} (returned)`)}${kpi(amt(Math.abs(S.balance)), owes(P, S), Math.abs(S.balance) >= 1 ? 'warn' : '')}${kpi(String(S.n), 'entries')}</div>
+        ${Object.keys(S.byKind || {}).length > 1 ? `<p class="small muted">Of what ${esc(S.books === C[P.a].name ? A : B)}'s books show going out: ${Object.entries(S.byKind).map(([k, v]) => `${esc(k.toLowerCase())} ${esc(cInr(v))}`).join(', ')}.</p>` : ''}
+        <div class="table-wrap" id="icT" style="margin-top:10px"></div></div>`;
+    if ($('#icSd')) $('#icSd').onchange = (e) => { icSide = +e.target.value; icPage(); };
+    document.querySelectorAll('[data-icv]').forEach((b) => (b.onclick = () => { icView = b.dataset.icv; icPage(); }));
+    const grp = (rows, lab) => `<table><tr><th>${lab}</th><th class="num">${esc(A)} → ${esc(B)}</th><th class="num">${esc(B)} → ${esc(A)}</th><th class="num">Net</th><th class="num">Balance</th><th class="num">Entries</th></tr>
+      ${rows.map((g) => `<tr><td>${esc(g.key)}</td><td class="num">${amt(g.sent)}</td><td class="num">${amt(g.back)}</td><td class="num">${amt(g.net)}</td><td class="num"><b>${amt(g.balance)}</b></td><td class="num">${g.n}</td></tr>`).join('')}</table>`;
+    if (icView === 'fy') { $('#icT').innerHTML = grp(S.byFy, 'Financial year'); return; }
+    if (icView === 'month') { $('#icT').innerHTML = grp(S.byMonth.map((g) => ({ ...g, key: new Date(g.key + '-01').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) })), 'Month'); return; }
+    const draw = () => {
+      const q = ($('#icQ').value || '').trim().toLowerCase();
+      const rows = S.ledger.filter((x) => !q || `${x.ref} ${x.bank} ${x.description} ${x.head} ${x.party} ${x.amount}`.toLowerCase().includes(q)).slice().reverse();
+      $('#icT').innerHTML = rows.length ? `<table><tr><th>Date</th><th>Ref</th><th>Bank</th><th>Narration</th><th>Head</th><th class="num">${esc(A)} → ${esc(B)}</th><th class="num">${esc(B)} → ${esc(A)}</th><th class="num">Balance</th>${P.recon ? '<th></th>' : ''}</tr>
+        ${rows.slice(0, 600).map((x) => `<tr><td>${fmtD(x.date)}</td><td>${esc(x.ref)}</td><td class="small">${esc(x.bank)}</td><td class="small">${esc(x.description).slice(0, 90)}${x.kind === 'Paid on its behalf' && x.sent ? ' <span class="pill grey">paid on its behalf</span>' : ''}</td><td class="small">${esc(x.head)}${x.party && x.party !== x.head ? `<br><span class="muted">${esc(x.party)}</span>` : ''}</td>
+          <td class="num">${amt(x.sent)}</td><td class="num">${amt(x.back)}</td><td class="num"><b>${amt(x.balance)}</b></td>${P.recon ? `<td>${x.matched ? '' : '<span class="pill warn">not in the other books</span>'}</td>` : ''}</tr>`).join('')}</table>
+        ${rows.length > 600 ? `<p class="muted">Showing the latest 600 of ${rows.length}: search to narrow, or download the Excel.</p>` : ''}` : '<p class="muted">No entry matches.</p>';
+    };
+    $('#icQ').oninput = draw; draw();
+  }
+
   async function billsPage() {
     const tab = store.get('erp_bills_tab') || 'bills';
     const d = await api('/api/bills?list=1');
