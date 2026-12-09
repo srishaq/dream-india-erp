@@ -246,6 +246,10 @@ const n = (v) => Number(v);
     const row = pdf.rows.find((x) => x.booking_id === b1); assert.equal(row.letter_type, 'Reminder I');
     assert.ok(p.letters[0].total > 1943000 + 97150, 'delay charges added');
     assert.equal((await crm('/api/letters', { action: 'mark', projectId: sig.id, letterIds: [p.letters[0].id], via: 'courier' })).marked, 1);
+    // payable at once, no delay charges (9 Dec 2026: the A Wing plinth letter with the 100% certificate)
+    const q = await crm('/api/letters', { action: 'prepare', projectId: sig.id, bookingIds: [b1], letterType: 'Reminder I', noDelay: true, dueNow: true });
+    assert.equal(q.letters[0].total, 1943000 + 97150, JSON.stringify(q)); assert.equal(q.letters[0].dueDate, new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10));
+    assert.equal((await crm('/api/letters', { action: 'prepare', projectId: sig.id, bookingIds: [b1], letterType: 'Reminder I', runId: 999999 })).status, 400);
   });
   await step('Follow-ups: CRM logs calls with promise and next date; Accounts can only read', async () => {
     assert.equal((await crm('/api/followups', { action: 'add', bookingId: b1, kind: 'Call', outcome: 'Promised to pay' })).status, 400);

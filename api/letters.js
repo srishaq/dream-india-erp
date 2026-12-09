@@ -137,6 +137,9 @@ module.exports = route({
       const ids = (Array.isArray(b.bookingIds) ? b.bookingIds : []).map((x) => intOr(x)).filter(Boolean).slice(0, 300);
       if (!ids.length) throw fail(400, 'Tick at least one buyer.');
       const letterDate = /^\d{4}-\d{2}-\d{2}$/.test(b.letterDate || '') ? b.letterDate : today();
+      // a demand run's architect's certificate goes with the letters (9 Dec 2026: A Wing plinth, the 100% certificate)
+      let runId = null;
+      if (b.runId) { const r = await db.one("select id, project_id from demand_runs where id = $1 and status = 'approved'", [intOr(b.runId)]); if (!r || r.project_id !== projectId) throw fail(400, 'That demand run is not in this project.'); runId = r.id; }
       const made = [];
       const JF = require('../lib/joint-flats'), pk = await JF.pairKeys(ids), seen = new Set();
       for (const id of ids) {
@@ -144,7 +147,7 @@ module.exports = route({
         seen.add(JF.once(pk, id));
         const bk = await bookingFor(u, id);
         if (bk.project_id !== projectId) throw fail(400, 'All buyers must be from the chosen project.');
-        made.push(await prepareOne({ bookingId: id, type, letterDate, set, user: u, projectId }));
+        made.push(await prepareOne({ bookingId: id, type, letterDate, set, user: u, projectId, runId, noDelay: !!b.noDelay, dueNow: !!b.dueNow }));
       }
       return res.json({ ok: true, letters: made });
     }
@@ -169,7 +172,9 @@ module.exports = route({
       return res.json({ ok: true, marked: letters.length });
     }
 
-    if (b.action === 'email') return res.json({ ok: true, results: await emailLetters(letters.map((l) => l.id), { set, user: u }) });
+    if (b.action === 'email') return res.json({ ok: true, results: await emailLetters(letters.map((l) => l.id), { set, user: u, intro: str(b.intro, 600) || undefined }) });
+    // the letters on WhatsApp (the approved template with the letter PDF and its run's certificate), each once
+    if (b.action === 'whatsapp') return res.json({ ok: true, ...(await require('../lib/letters').whatsappLetters(letters.map((l) => l.id), { set, userId: u.id })) });
     throw fail(400, 'Unknown action.');
   },
 });
