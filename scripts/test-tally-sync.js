@@ -209,7 +209,7 @@ const b64 = (b) => b.toString('base64');
     const R5 = reg('Receipt Register', [V('2026-10-03', 'Receipt', 6, [[RAFI, null, 1000000], [HD, 1000000, null]]),
       V('2026-10-26', 'Receipt', '', [['Partner Loan A/c', null, 1861000], [HD, 1861000, null]]), V('2026-10-27', 'Receipt', '', [['Partner Loan A/c', null, 5000], [HD, 5000, null]]),
       V('2026-10-10', 'Receipt', 2057, [[BUY, null, 821700], [R30, 821700, null]]), V('2026-10-18', 'Receipt', 2096, [[BUY, null, 821700], [R30, 821700, null]])]);
-    const P5 = reg('Payment Register', [
+    const P5v = [
       V('2026-10-05', 'Payment', 1734, [['SKYWAY RMC PLANTS PVT LTD', 400000, null], [R30, null, 400000]]),
       V('2026-10-06', 'Payment', 1509, [[RAFI, 300000, null], ['Mubeen Sir', 200000, null], [R30, null, 500000]]),
       V('2026-10-08', 'Payment', 1511, [['Cement Co', 95000, null], [R30, null, 95000]]),
@@ -219,7 +219,8 @@ const b64 = (b) => b.toString('base64');
       V('2026-10-24', 'Payment', 1530, [['RMC Co', 44000, null], [R30, null, 44000]]),
       V('2026-10-25', 'Payment', 1531, [['RMC Co', 44000, null], [R30, null, 44000]]),
       V('2026-10-12', 'Payment', 1571, [[BUY, 821700, null], [R30, null, 821700]]), // the 10 Oct cheque came back
-    ]);
+    ];
+    const P5 = reg('Payment Register', P5v);
     const r = await admin('/api/accounts', { action: 'tally-sync', files: files(R5, P5, C1, J2) }); assert.equal(r.ok, true, r.error);
     assert.equal(r.done.bounces, 1);
     const f = await admin('/api/accounts?reg=receipts&q=A-2602');
@@ -229,6 +230,27 @@ const b64 = (b) => b.toString('base64');
     // again: the pair stays, nothing new
     const again = await admin('/api/accounts', { action: 'tally-sync', files: files(R5, P5, C1, J2) }); assert.equal(again.ok, true, again.error);
     assert.equal(again.done.bounces, 0); assert.equal((await admin('/api/accounts?reg=receipts&q=A-2602')).amount, 821700);
+
+    // an ERP entry split into parts (the bank check's salary file, a cheque for several bills) that Tally has split the
+    // same way, or as one payment: the parts are merged onto Tally's rows, not left beside them (9 Dec 2026)
+    const B30 = 'Yes RERA 30% (0501)';
+    await db.q(`insert into acc_payments (book, ref_id, txn_date, bank, amount, payee, head, description, source, imported) values
+      ('signature', 'PO09001/1', '2026-10-15', $1, 30000, 'Salary One', 'Salary', 'MULTIPLE PAYEE NEFT', 'Bank statement auto 15-Oct-2026', false),
+      ('signature', 'PO09001/2', '2026-10-15', $1, 20000, 'Salary Two', 'Salary', 'MULTIPLE PAYEE NEFT', 'Bank statement auto 15-Oct-2026', false),
+      ('signature', 'PO09002/1', '2026-10-16', $1, 10000, 'CP Firm', 'CP Commission', 'CTS CLG CP FIRM', 'Bank statement auto 16-Oct-2026', false),
+      ('signature', 'PO09002/2', '2026-10-16', $1, 5000, 'CP Firm', 'CP Commission', 'CTS CLG CP FIRM', 'Bank statement auto 16-Oct-2026', false)`, [B30]);
+    const P6 = reg('Payment Register', [...P5v,
+      V('2026-10-15', 'Payment', 1540, [['Salary One', 30000, null], ['Salary Two', 20000, null], [R30, null, 50000]]),
+      V('2026-10-16', 'Payment', 1541, [['CP Firm', 15000, null], [R30, null, 15000]])]);
+    const pv6 = await admin('/api/accounts', { action: 'tally-sync-preview', files: files(R5, P6, C1, J2) });
+    assert.equal(pv6.status, 200, pv6.error);
+    assert.deepEqual(pv6.payments.twins.map((x) => [x.erp, x.tally]).sort(), [['PO09001/1', 'P2627-1540/1'], ['PO09001/2', 'P2627-1540/2'], ['PO09002/1', 'P2627-1541'], ['PO09002/2', 'P2627-1541']]);
+    assert.ok(!pv6.payments.erpOnlyRows.some((x) => /^PO0900/.test(x.id)), JSON.stringify(pv6.payments.erpOnlyRows));
+    const r6 = await admin('/api/accounts', { action: 'tally-sync', files: files(R5, P6, C1, J2) }); assert.equal(r6.ok, true, r6.error);
+    const left = await db.q("select ref_id from acc_payments where ref_id like 'PO0900%'"); assert.equal(left.length, 0);
+    const sal = await db.q("select ref_id, amount, remark from acc_payments where payee in ('Salary One', 'Salary Two') order by ref_id");
+    assert.deepEqual(sal.map((x) => [x.ref_id, Number(x.amount)]), [['P2627-1540/1', 30000], ['P2627-1540/2', 20000]]); assert.match(sal[0].remark, /PO09001\/1/);
+    const cp = await db.q("select ref_id, amount from acc_payments where payee = 'CP Firm'"); assert.deepEqual(cp.map((x) => [x.ref_id, Number(x.amount)]), [['P2627-1541', 15000]]);
   });
   console.log(`Sync with Tally: ${n} checks passed`);
   server.close(); process.exit(0);
