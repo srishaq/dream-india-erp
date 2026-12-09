@@ -53,14 +53,14 @@
 	04 : SET : DIERP Made : 0
 	05 : SET : DIERP Failed : 0
 	;; 1. Tally's vouchers to the ERP
-	06 : HTTP POST : @@DIERPPostURL : "UTF-8" : DIERP DayBook : DIERP Post Error : DIERP Post Done
+	06 : HTTP POST : @@DIERPPostURL : ASCII : DIERP DayBook : DIERP Post Error
 	;; 2. the ERP's entries into Tally
 	07 : WALK COLLECTION : DIERP Feed
 	08 :   CALL : DIERP Make Voucher : $ID : $VTYPE : $VDATE : $BANK : $LEDGER : $AMT : $NARR : $CANCEL
 	09 : END WALK
 	;; 3. what was made, back to the ERP
 	10 : IF : NOT $$IsEmpty:##DIERPDone
-	11 :   HTTP POST : @@DIERPAckURL : "UTF-8" : DIERP Ack : DIERP Post Error : DIERP Post Done
+	11 :   HTTP POST : @@DIERPAckURL : ASCII : DIERP Ack : DIERP Post Error
 	12 : END IF
 	13 : MSG BOX : "Sync with ERP" : "Vouchers made from the ERP: " + $$String:##DIERPMade + "\nCould not be made: " + $$String:##DIERPFailed + "\nThe ERP has Tally's vouchers before the start date."
 	14 : RETURN

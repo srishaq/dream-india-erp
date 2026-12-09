@@ -17,7 +17,8 @@ async function raw(req) {
   return new Promise((ok) => { let s = ''; req.on('data', (c) => { s += c; if (s.length > 20e6) req.destroy(); }); req.on('end', () => ok(s)); req.on('error', () => ok(s)); });
 }
 const xmlOut = (res, s) => { res.setHeader('Content-Type', 'text/xml; charset=utf-8'); return res.end(s); };
-const answer = (o) => `<RESPONSE>${Object.entries(o).map(([k, v]) => `<${k.toUpperCase()}>${String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</${k.toUpperCase()}>`).join('')}</RESPONSE>`;
+// Tally's own reply format: <STATUS>1</STATUS> in the header is success (TallyPrime's HTTP Post action reads it)
+const answer = (o) => `<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>${o.status === 'ok' ? 1 : 0}</STATUS></HEADER><BODY><DATA><RESPONSE>${Object.entries(o).map(([k, v]) => `<${k.toUpperCase()}>${String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</${k.toUpperCase()}>`).join('')}</RESPONSE></DATA></BODY></ENVELOPE>`;
 
 module.exports = route({
   GET: async (req, res) => {
@@ -48,6 +49,12 @@ module.exports = route({
     const q = req.query || {};
     if (!(await TF.check(q.key))) throw fail(401, 'Wrong or missing key.');
     const body = await raw(req);
+    const note = (extra) => TF.noteCall({ what: q.what, bytes: body.length, type: String(req.headers['content-type'] || '').slice(0, 60), head: body.slice(0, 120), ...extra }).catch(() => null);
+    try { return await post(q, body, res, note); } catch (e) { await note({ error: String(e.message || e).slice(0, 300) }); throw e; }
+  },
+});
+async function post(q, body, res, note) {
+  {
     if (q.what === 'daybook') {
       const from = T.dateOf(q.from), to = T.dateOf(q.to);
       if (!from || !to || from > to) throw fail(400, 'The period is missing.');
@@ -55,16 +62,18 @@ module.exports = route({
       const start = (await TF.settings()).start;
       let upto = to > today() ? today() : to;
       if (start) { const d = new Date(start + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); const before = d.toISOString().slice(0, 10); if (before < upto) upto = before; }
-      if (from > upto) return xmlOut(res, answer({ status: 'ok', vouchers: 0, note: 'Nothing before the start date in this period.' }));
+      if (from > upto) { await note({ ok: true, note: 'nothing before the start date' }); return xmlOut(res, answer({ status: 'ok', vouchers: 0, note: 'Nothing before the start date in this period.' })); }
       const r = await T.syncDaybook(body, { from, to: upto }, upto);
       // the ERP's bank receipts found in Tally may now match buyers' receipts
       await require('../lib/cheque-match').run({ trigger: 'tally' }).catch(() => null);
+      await note({ ok: true, vouchers: r.vouchers, skipped: r.skipped });
       return xmlOut(res, answer({ status: 'ok', vouchers: r.vouchers, receipts: r.receipts || {}, payments: r.payments || {} }));
     }
     if (q.what === 'ack') {
       const r = await TF.ack(T.parseAck(body));
+      await note({ ok: true, imported: r.imported, failed: r.failed });
       return xmlOut(res, answer({ status: 'ok', imported: r.imported, failed: r.failed }));
     }
     throw fail(400, 'Unknown request.');
-  },
-});
+  }
+}

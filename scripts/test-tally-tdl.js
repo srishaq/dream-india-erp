@@ -43,7 +43,7 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
         <VOUCHER><DATE>4-Dec-2026</DATE><VTYPE>Sales</VTYPE><PARENT>Sales</PARENT><VNO>9</VNO><LINE><LEDGER>X</LEDGER><AMT>1</AMT><DR>Yes</DR></LINE></VOUCHER>
       </ENVELOPE>`;
       const r = await tally(`what=daybook&key=${key}&from=1-Dec-2026&to=8-Dec-2026`, xml);
-      assert.equal(r.status, 200, r.text); assert.match(r.text, /<STATUS>ok<\/STATUS>/); assert.match(r.text, /<VOUCHERS>2<\/VOUCHERS>/);
+      assert.equal(r.status, 200, r.text); assert.match(r.text, /<STATUS>1<\/STATUS>/); assert.match(r.text, /<VOUCHERS>2<\/VOUCHERS>/);
       const p = await db.one("select amount, payee, bank, source from acc_payments where book = 'signature' and amount = 40000");
       assert.equal(p.payee, 'SKYWAY RMC PLANTS PVT LTD'); assert.equal(p.bank, 'Prime HDFC (8650)');
       const rc = await db.one("select amount from acc_receipts where book = 'signature' and amount = 100000"); assert.ok(rc);
