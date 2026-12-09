@@ -1,0 +1,67 @@
+// Payment proof on receipts (9 Dec 2026): attached at entry or later, required once switched on, read to fill the form,
+// bank and UTR corrected while waiting for approval. Synthetic data only.
+// DATABASE_URL=postgres://... node scripts/test-receipt-proof.js
+require('./login-code-helper');
+const assert = require('assert/strict');
+process.env.PORT = process.env.PORT || '3994';
+process.env.PROOF_READ_FAKE = JSON.stringify({ mode: 'neft', amount: '1,05,000', date: '2026-12-08', reference: 'YESBN52026120812345', payerName: 'Test Buyer', payerBank: 'HDFC Bank', note: null });
+const server = require('./dev-server');
+const db = require('../lib/db');
+const BASE = `http://localhost:${process.env.PORT}`;
+function client() {
+  let cookie = '';
+  return async (p, body) => {
+    const r = await fetch(BASE + p, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'Content-Type': 'application/json', Origin: BASE } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const set = r.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
+    if ((r.headers.get('content-type') || '').startsWith('image/')) return { status: r.status, image: Buffer.from(await r.arrayBuffer()) };
+    let j = {}; try { j = await r.json(); } catch {} return { status: r.status, ...j };
+  };
+}
+// a small real JPEG (white 8x8)
+const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAAIAAgBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+const page = Buffer.concat([JPEG, Buffer.alloc(1200)]).toString('base64');
+let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  ✓', name); };
+(async () => {
+  try {
+    const admin = client();
+    await admin('/api/session', { action: 'setup', name: 'Admin', username: 'admin', password: 'admin-password-1' });
+    const P = await db.one("select id from projects where code = 'SIGNATURE'");
+    const bld = await db.one("insert into buildings (project_id, code, name, kind) values ($1, 'Z', 'Wing Z', 'sale') returning id", [P.id]);
+    const plan = (await db.one("insert into payment_plans (project_id, name) values ($1, 'Test plan') returning id", [P.id])).id;
+    const un = (await db.one("insert into units (project_id, building_id, unit_no, floor, status) values ($1, $2, 'Z-101', 1, 'booked') returning id", [P.id, bld.id])).id;
+    const bk = (await db.one("insert into bookings (unit_id, plan_id, booking_date, agreement_value, gst_rate, status, created_by) values ($1, $2, '2025-01-10', 10000000, 5, 'active', 1) returning id", [un, plan])).id;
+    const base = { action: 'create', bookingId: bk, receivedOn: '2026-12-08', amount: '105000', mode: 'bank', bank: 'HDFC', instrumentNo: 'APP123', splits: { av: '100000', gst: '5000' } };
+
+    await step('the proof is read to fill the form; a receipt keeps its proof and shows it', async () => {
+      const r = await admin('/api/receipts', { action: 'read-proof', data: page });
+      assert.equal(r.status, 200, r.error); assert.equal(r.read.amount, 105000); assert.equal(r.read.reference, 'YESBN52026120812345'); assert.equal(r.read.date, '2026-12-08');
+      const c = await admin('/api/receipts', { ...base, proof: [page, page], proofName: 'gpay.jpg', proofRead: r.read });
+      assert.equal(c.status, 200, c.error);
+      const row = (await admin(`/api/receipts?project=${P.id}`)).rows.find((x) => x.id === c.id);
+      assert.equal(row.proof_pages, 2); assert.equal(row.proof_read.reference, 'YESBN52026120812345');
+      const img = await admin(`/api/receipts?proof=${c.id}&i=1`); assert.equal(img.status, 200); assert.ok(img.image.length > 1000);
+      assert.equal((await admin('/api/receipts', { action: 'read-proof', data: Buffer.from('not a picture at all, just text padding padding').toString('base64') })).status, 400);
+    });
+
+    await step('once switched on, a receipt cannot be saved without its proof; one can be attached afterwards', async () => {
+      const off = await admin('/api/receipts', { ...base, instrumentNo: 'NOPROOF1' }); assert.equal(off.status, 200, 'not required until switched on');
+      assert.equal((await admin('/api/receipts', { action: 'settings', proofRequired: true })).proofRequired, true);
+      assert.equal((await admin('/api/receipts?cfg=1')).proofRequired, true);
+      const no = await admin('/api/receipts', { ...base, instrumentNo: 'NOPROOF2' }); assert.equal(no.status, 400); assert.match(no.error, /payment proof/);
+      const att = await admin('/api/receipts', { action: 'proof', id: off.id, pages: [page], name: 'cheque.jpg' }); assert.equal(att.status, 200, att.error);
+      assert.equal((await admin(`/api/receipts?project=${P.id}`)).rows.find((x) => x.id === off.id).proof_pages, 1);
+    });
+
+    await step('bank and UTR corrected while waiting for approval, not after; a twin UTR is refused', async () => {
+      const rows = (await admin(`/api/receipts?project=${P.id}`)).rows;
+      const a = rows.find((x) => x.instrument_no === 'APP123'), b = rows.find((x) => x.instrument_no === 'NOPROOF1');
+      const e = await admin('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'HDFC Bank', instrumentNo: 'YESBN52026120812345' }); assert.equal(e.status, 200, e.error);
+      assert.equal((await db.one('select instrument_no, bank from receipts where id = $1', [a.id])).instrument_no, 'YESBN52026120812345');
+      assert.equal((await admin('/api/receipts', { action: 'edit-ref', id: b.id, instrumentNo: 'YESBN52026120812345' })).status, 409);
+      await db.q("update receipts set status = 'approved' where id = $1", [a.id]);
+      assert.equal((await admin('/api/receipts', { action: 'edit-ref', id: a.id, instrumentNo: 'X1' })).status, 409);
+    });
+    console.log(`\n${n} receipt proof checks passed.`);
+    process.exit(0);
+  } catch (e) { console.error(e); process.exit(1); }
+})();

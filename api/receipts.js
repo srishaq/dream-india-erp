@@ -17,6 +17,7 @@ const MODES = ['bank', 'cheque', 'loan', 'tds', 'other'];
 
 const { issueNo, receiptFigures, sendReceipt } = require('../lib/receipt-mail');
 const { ONE_CHEQUE_FROM } = require('../lib/one-cheque');
+const PROOF = require('../lib/receipt-proof');
 const fmtCut = () => new Date(ONE_CHEQUE_FROM + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 async function list(projectId, status) {
@@ -25,7 +26,8 @@ async function list(projectId, status) {
             u.unit_no, c.name as created_by_name, a.name as approved_by_name, r.approved_at, r.approved_note, r.receipt_no, r.receipt_sent_at,
             r.handed_on, r.deposited_on, r.bank_status, r.bank_on, r.bank_ref, r.bank_match, h.name as handed_by_name, dp.name as deposited_by_name, r.acc_received_at, ar.name as acc_received_by_name, r.deposit_bank,
             (select string_agg(y.name, ' & ' order by ap.seq) from booking_applicants ap join buyers y on y.id = ap.buyer_id where ap.booking_id = r.booking_id) as buyers,
-            coalesce((select json_object_agg(s.head, s.amount) from receipt_splits s where s.receipt_id = r.id), '{}') as splits
+            coalesce((select json_object_agg(s.head, s.amount) from receipt_splits s where s.receipt_id = r.id), '{}') as splits,
+            (select count(*)::int from receipt_proofs p where p.receipt_id = r.id) as proof_pages, r.proof_read
        from receipts r left join bookings b on b.id = r.booking_id left join units u on u.id = b.unit_id
        left join users c on c.id = r.created_by left join users a on a.id = r.approved_by
        left join users h on h.id = r.handed_by left join users dp on dp.id = r.deposited_by left join users ar on ar.id = r.acc_received_by
@@ -87,6 +89,17 @@ module.exports = route({
       return res.json(c);
     }
     if (req.query.joint) { const bk = await bookingFor(u, intOr(req.query.joint)); return res.json({ joint: await require('../lib/joint-flats').ofBooking(bk.id) }); }
+    // the payment proof's page, as a picture (receipts the user's projects hold)
+    if (req.query.proof) {
+      const rc = await db.one('select project_id from receipts where id = $1', [intOr(req.query.proof)]);
+      if (!rc) throw fail(404, 'Receipt not found.');
+      needProject(u, rc.project_id);
+      const pg = await PROOF.page(intOr(req.query.proof), intOr(req.query.i) || 0);
+      if (!pg) throw fail(404, 'No proof on this receipt.');
+      res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.end(pg.data);
+    }
+    if (req.query.cfg) { const c = await PROOF.settings(); return res.json({ proofRequired: !!c.proofRequired, nameMatch: !!c.nameMatch, autoApprove: c.autoApprove !== false }); }
     if (req.query.banks) return res.json({ banks: await db.q("select name from acc_banks where active order by name") });
     // all the flat's receipts in one PDF, and with ?letter=1 the latest demand letter and its architect's certificate
     if (req.query.pdfAll) {
@@ -138,6 +151,8 @@ module.exports = route({
       if (sum !== amount) throw fail(400, `The parts add up to ₹${rupees(sum)}, but the receipt is ₹${rupees(amount)}. They must match.`);
       const mode = MODES.includes(b.mode) ? b.mode : 'bank';
       const instrument = str(b.instrumentNo, 60) || null;
+      const proof = PROOF.pages(b.proof);
+      if (!proof.length && (await PROOF.settings()).proofRequired) throw fail(400, 'Attach the payment proof: the screenshot of the transfer, a photo of the cheque, the cash receipt or the challan.');
       // Rules agreed in the 4 Nov meeting:
       //  - one cheque pays one flat: a cheque dated from ONE_CHEQUE_FROM (go-live) that is already entered on another flat is refused
       //    (separate cheques per flat). Older cheques were sometimes written for two or three flats: those may still be split, with a confirm;
@@ -168,6 +183,8 @@ module.exports = route({
            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
           [bk.project_id, bk.id, on, rupees(amount), mode, str(b.bank, 80) || null, instrument, str(b.accountNo, 30) || null, str(b.note, 300) || null, u.id]);
         for (const [h, p] of Object.entries(splits)) await t.q('insert into receipt_splits (receipt_id, head, amount) values ($1, $2, $3)', [row.id, h, rupees(p)]);
+        if (proof.length) await PROOF.save(t, [row.id], proof, { name: str(b.proofName, 160), userId: u.id });
+        if (b.proofRead && typeof b.proofRead === 'object') await t.q('update receipts set proof_read = $2 where id = $1', [row.id, b.proofRead]);
         await audit.record(t.q, { user: u, action: 'create', entity: 'receipt', entityId: row.id, projectId: bk.project_id, after: { unit: bk.unit_no, receivedOn: on, amount: rupees(amount), mode, instrument, splits: Object.fromEntries(Object.entries(splits).map(([h, p]) => [h, rupees(p)])) } });
         return row.id;
       });
@@ -198,6 +215,8 @@ module.exports = route({
       if (sum !== amount) throw fail(400, `The flats' parts add up to ₹${rupees(sum)}, but the payment is ₹${rupees(amount)}. They must match.`);
       const mode = MODES.includes(b.mode) ? b.mode : 'bank';
       const instrument = str(b.instrumentNo, 60) || null;
+      const proof = PROOF.pages(b.proof);
+      if (!proof.length && (await PROOF.settings()).proofRequired) throw fail(400, 'Attach the payment proof: the screenshot of the transfer, a photo of the cheque, the cash receipt or the challan.');
       if (instrument) for (const p of parts) {
         const twin = await db.one(`select r.id from receipts r where r.booking_id = $1 and upper(regexp_replace(r.instrument_no, '\\s', '', 'g')) = upper(regexp_replace($2, '\\s', '', 'g')) and r.status not in ('rejected', 'reversed', 'bounced') limit 1`, [p.f.bookingId, instrument]);
         if (twin) throw Object.assign(fail(409, `${p.f.unit} already has a receipt with ${mode === 'cheque' ? 'cheque' : 'UTR'} ${instrument}. It cannot be entered twice.`), { duplicate: twin.id, blocked: true });
@@ -213,6 +232,7 @@ module.exports = route({
              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`, [first.project_id, p.f.bookingId, on, amt, mode, str(b.bank, 80) || null, instrument, str(b.accountNo, 30) || null, note, u.id, jointKey]);
           for (const [h, v] of Object.entries(sp)) if (v > 0) await t.q('insert into receipt_splits (receipt_id, head, amount) values ($1, $2, $3)', [row.id, h, v]);
           await audit.record(t.q, { user: u, action: 'create', entity: 'receipt', entityId: row.id, projectId: first.project_id, after: { unit: p.f.unit, receivedOn: on, amount: amt, mode, instrument, splits: sp, jodi: units, total: rupees(amount) } });
+          if (proof.length) await PROOF.save(t, [row.id], proof, { name: str(b.proofName, 160), userId: u.id });
           out.push({ id: row.id, unit: p.f.unit, amount: amt });
         }
         return out;
@@ -222,6 +242,60 @@ module.exports = route({
       const mail = await require('../lib/receipt-mail').autoSend(ids[0].id, 'provisional', u).catch(() => null);
       const whatsapp = await receiptWhatsapp(ids[0].id, u).catch(() => null);
       return res.json({ ok: true, ids, id: ids[0].id, units, mail, whatsapp });
+    }
+
+    // Read a payment proof (its first page) to fill the receipt form: nothing is saved
+    if (b.action === 'read-proof') {
+      if (!has(u, 'receipt.enter') && !has(u, 'receipt.approve')) throw fail(403, 'Your role does not allow this.');
+      const [pg] = PROOF.pages([b.data]);
+      return res.json({ ok: true, read: await PROOF.read(pg) });
+    }
+    // Attach (or replace) the proof on a receipt already entered; on a jodi payment, on every part
+    if (b.action === 'proof') {
+      if (!has(u, 'receipt.enter') && !has(u, 'receipt.approve')) throw fail(403, 'Your role does not allow this.');
+      const rc = await db.one('select id, project_id, status from receipts where id = $1', [intOr(b.id)]);
+      if (!rc) throw fail(404, 'Receipt not found.');
+      needProject(u, rc.project_id);
+      if (!['pending', 'approved', 'bounced'].includes(rc.status)) throw fail(409, 'This receipt was rejected or reversed.');
+      const bufs = PROOF.pages(b.pages);
+      if (!bufs.length) throw fail(400, 'Choose the screenshot, photo or PDF.');
+      const ids = await require('../lib/joint-flats').partsOf(rc.id);
+      await db.tx(async (t) => {
+        await PROOF.save(t, ids.length ? ids : [rc.id], bufs, { name: str(b.name, 160), userId: u.id });
+        await audit.record(t.q, { user: u, action: 'add-proof', entity: 'receipt', entityId: rc.id, projectId: rc.project_id, after: { pages: bufs.length, name: str(b.name, 160) } });
+      });
+      return res.json({ ok: true, pages: bufs.length });
+    }
+    // Correct the payer's bank and the UTR / cheque number of a receipt still waiting for approval (the minutes of
+    // 9 Dec 2026); the bank statement match is then tried again
+    if (b.action === 'edit-ref') {
+      if (!has(u, 'receipt.enter') && !has(u, 'receipt.approve')) throw fail(403, 'Your role does not allow this.');
+      const rc = await db.one('select id, project_id, booking_id, status, bank, instrument_no, amount, mode from receipts where id = $1', [intOr(b.id)]);
+      if (!rc) throw fail(404, 'Receipt not found.');
+      needProject(u, rc.project_id);
+      if (rc.status !== 'pending') throw fail(409, 'Only a receipt waiting for approval can be corrected here.');
+      const bank = str(b.bank, 80) || null, instrument = str(b.instrumentNo, 60) || null;
+      if (instrument) {
+        const twin = await db.one(`select r.id from receipts r where r.booking_id = $1 and r.id <> $4 and upper(regexp_replace(r.instrument_no, '\\s', '', 'g')) = upper(regexp_replace($2, '\\s', '', 'g')) and r.amount = $3 and r.status not in ('rejected', 'reversed', 'bounced') limit 1`, [rc.booking_id, instrument, rc.amount, rc.id]);
+        if (twin) throw fail(409, `This flat already has a receipt with ${rc.mode === 'cheque' ? 'cheque' : 'UTR'} ${instrument} for the same amount.`);
+      }
+      const ids = await require('../lib/joint-flats').partsOf(rc.id);
+      await db.tx(async (t) => {
+        await t.q('update receipts set bank = $2, instrument_no = $3 where id = any($1::int[]) and status = $4', [ids.length ? ids : [rc.id], bank, instrument, 'pending']);
+        await audit.record(t.q, { user: u, action: 'edit-ref', entity: 'receipt', entityId: rc.id, projectId: rc.project_id, before: { bank: rc.bank, instrument: rc.instrument_no }, after: { bank, instrument } });
+      });
+      const match = await require('../lib/cheque-match').run({ user: u, trigger: 'edit-ref' }).catch(() => null);
+      const now = await db.one('select status, bank_match from receipts where id = $1', [rc.id]);
+      return res.json({ ok: true, receiptStatus: now.status, bankMatch: now.bank_match, match });
+    }
+    // Receipts settings: proof required, matching by name (Head Accounts / Admin)
+    if (b.action === 'settings') {
+      if (!(u.role === 'admin' || has(u, 'accounts.manage') || has(u, 'receipt.approve'))) throw fail(403, 'Only Head Accounts or Admin can change this.');
+      const cur = await PROOF.settings(), v = { ...cur };
+      for (const k of ['proofRequired', 'nameMatch', 'autoApprove']) if (b[k] != null) v[k] = !!b[k];
+      await db.q("insert into settings (key, value) values ('receipts', $1) on conflict (key) do update set value = excluded.value", [v]);
+      await audit.record(db.q, { user: u, action: 'update', entity: 'settings', entityId: 'receipts', before: cur, after: v });
+      return res.json({ ok: true, ...v });
     }
 
     // WhatsApp the buyer about this receipt by hand (the receipt window's button)

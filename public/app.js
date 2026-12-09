@@ -1666,6 +1666,23 @@
     count('payments', d.receipts.length);
     count('history', (d.history || []).length);
     document.querySelectorAll('[data-doc]').forEach((x) => (x.onclick = () => receiptDocDialog(+x.dataset.doc)));
+    document.querySelectorAll('[data-proof]').forEach((x) => (x.onclick = () => {
+      const r = d.rows.find((y) => y.id === +x.dataset.proof); if (!r) return;
+      const dl = dialog(`<h2>Attach the payment proof · ${esc(r.unit_no || '')} · ${inr(r.amount, 2)}</h2><p class="small muted">The screenshot of the transfer, a photo of the cheque or DD, the signed cash receipt or the TDS challan. A PDF or a photo.</p>
+        <input type="file" id="pxFile" accept="image/*,application/pdf" required><p class="small" id="pxMsg"></p>`, async () => {
+        const file = $('#pxFile', dl).files[0]; if (!file) throw new Error('Choose the screenshot, photo or PDF.');
+        $('#pxMsg', dl).textContent = 'Uploading…';
+        const pages = (await filePages(file)).slice(0, 4);
+        await api('/api/receipts', { action: 'proof', id: r.id, pages, name: file.name });
+        toast('Proof attached.'); receipts();
+      });
+    }));
+    document.querySelectorAll('[data-ref]').forEach((x) => (x.onclick = () => {
+      const r = d.rows.find((y) => y.id === +x.dataset.ref); if (!r) return;
+      dialog(`<h2>Bank and UTR / cheque no. · ${esc(r.unit_no || '')} · ${inr(r.amount, 2)}</h2><p class="small muted">For a receipt still waiting for approval. The bank statement is checked again straight after; the change is kept in the audit log.</p>
+        <label>Buyer's bank</label><input name="bank" value="${esc(r.bank || '')}"><label>UTR / cheque no.</label><input name="instrumentNo" value="${esc(r.instrument_no || '')}">`,
+      async (y) => { const o = await api('/api/receipts', { action: 'edit-ref', id: r.id, bank: y.bank, instrumentNo: y.instrumentNo }); toast(o.receiptStatus === 'approved' ? 'Saved: found on the bank statement and approved.' : o.bankMatch ? `Saved: found on the bank statement (${o.bankMatch}); waiting for Head Accounts.` : 'Saved. Not on the bank statement yet: it is checked again with every statement.'); receipts(); });
+    }));
     if ($('#receipt2')) $('#receipt2').onclick = () => $('#receipt').click();
     const reload = (k) => () => go(`#/booking/${b.id}${k ? '?tab=' + k : ''}`);
     if ($('#cdocs')) docsPanel('booking', b.id, $('#cdocs'), `${d.unit.unit_no} · ${names}`).then(() => count('documents', $('#cdocs').querySelectorAll('[data-open]').length)).catch(() => {});
@@ -1845,9 +1862,41 @@
   const rStatus = (r) => (r.status === 'approved' && r.approved_note ? `<span class="pill good">approved</span><br><span class="small muted">${esc(r.approved_note)}</span>` : '') || ({ pending: '<span class="pill">waiting for approval</span>', approved: '<span class="pill good">approved</span>', rejected: '<span class="pill grey">rejected</span>', bounced: '<span class="pill bad">bounced</span>', reversed: '<span class="pill bad">reversed</span>' }[r.status] || esc(r.status)) + (r.reverse_reason ? `<br><span class="small muted">${esc(r.reverse_reason)}</span>` : '');
 
   // ---------- receipts ----------
+  // The payment proof on a receipt (9 Dec 2026): pages made here from the photo or PDF; the ERP reads the first page and
+  // fills the form (CRM checks it). Required once Head Accounts switches it on (Receipts settings).
+  let rcCfg = null;
+  function proofPicker(dl, f) {
+    let pages = [], name = '', read = null;
+    if (!rcCfg) api('/api/receipts?cfg=1').then((c) => { rcCfg = c; }).catch(() => {});
+    const msg = $('#pfMsg', dl);
+    $('#pfFile', dl).onchange = async (e) => {
+      const file = e.target.files[0]; pages = []; read = null; if (!file) { msg.textContent = ''; return; }
+      try {
+        msg.textContent = 'Getting the proof ready…';
+        pages = (await filePages(file)).slice(0, 4); name = file.name;
+        msg.textContent = 'Reading the proof…';
+        const r = (await api('/api/receipts', { action: 'read-proof', data: pages[0] })).read; read = r;
+        const set = (k, v) => { if (v != null && v !== '' && f[k]) f[k].value = v; };
+        if (r.amount && !toNum(f.amount.value)) set('amount', r.amount);
+        if (r.date && r.date <= todayIso()) set('receivedOn', r.date);
+        set('instrumentNo', r.reference || r.chequeNo);
+        if (r.payerBank && f.bank && !f.bank.value) set('bank', r.payerBank);
+        const m = { neft: 'bank', rtgs: 'bank', imps: 'bank', upi: 'bank', cheque: 'cheque', dd: 'cheque', tds: 'tds', cash: 'other', other: 'other' }[r.mode];
+        if (m) set('mode', m);
+        f.dispatchEvent(new Event('input'));
+        msg.innerHTML = `<span class="good-t">Read from the proof:</span> ${[r.amount ? inr(r.amount, 2) : null, r.date ? fmtD(r.date) : null, (r.reference || r.chequeNo) ? (r.chequeNo && !r.reference ? 'cheque ' : 'ref ') + esc(r.reference || r.chequeNo) : null, r.payerName ? 'from ' + esc(r.payerName) : null, r.payerBank ? esc(r.payerBank) : null].filter(Boolean).join(' · ') || 'nothing clear'}. <b>Check it before saving.</b>${r.note ? `<br><span class="bad-t">${esc(r.note)}</span>` : ''}`;
+      } catch (err) { msg.innerHTML = pages.length ? `Proof attached (${pages.length} page${pages.length > 1 ? 's' : ''}). It could not be read: fill the form yourself. <span class="muted">${esc(err.message)}</span>` : `<span class="bad-t">${esc(err.message)}</span>`; }
+    };
+    return {
+      need() { if (!pages.length && rcCfg && rcCfg.proofRequired) throw new Error('Attach the payment proof: the screenshot of the transfer, a photo of the cheque, the cash receipt or the challan.'); },
+      body() { return pages.length ? { proof: pages, proofName: name, proofRead: read } : {}; },
+    };
+  }
   function receiptForm(booking, after, choices) {
     const dl = dialog(`<h2>Enter a receipt</h2>
       ${booking ? `<p class="muted">${esc(booking.label)}</p>` : `<label>Booking</label><input name="pick" list="bk-list" required placeholder="Type the unit number"><datalist id="bk-list">${choices.map((c) => `<option value="${esc(c.label)}">`).join('')}</datalist>`}
+      <label>Payment proof <span class="small muted">screenshot of the transfer, photo of the cheque or DD, cash receipt or TDS challan</span></label>
+      <input type="file" id="pfFile" accept="image/*,application/pdf"><p class="small" id="pfMsg" style="margin:4px 0 8px"></p>
       <div class="row"><div><label>Date received</label><input type="date" name="receivedOn" max="${todayIso()}" value="${todayIso()}" required></div><div><label>Amount (₹)</label><input name="amount" inputmode="decimal" required></div></div>
       <div class="row"><div><label>Mode</label><select name="mode"><option value="bank">Bank transfer</option><option value="cheque">Cheque</option><option value="loan">Loan disbursement</option><option value="tds">TDS certificate</option><option value="other">Other</option></select></div><div><label>Bank (buyer\'s bank)</label><input name="bank" list="inBanks" autocomplete="off" placeholder="Start typing: HDFC, SBI…"><datalist id="inBanks">${INDIAN_BANKS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></div></div>
       <div class="row"><div><label>UTR / cheque no.</label><input name="instrumentNo"></div><div><label>Into account (last digits)</label><input name="accountNo"></div></div>
@@ -1861,12 +1910,14 @@
       if (!bookingId) { const c = choices.find((c) => c.label === x.pick); if (!c) throw new Error('Choose the booking from the list.'); bookingId = c.id; }
       if (jodi) {
         // jodi flats: one payment, one receipt for the buyer; the ERP divides it between the two flats by itself
-        const out = await api('/api/receipts', { action: 'create-joint', bookingId, receivedOn: x.receivedOn, amount: x.amount, mode: x.mode, bank: x.bank, instrumentNo: x.instrumentNo, accountNo: x.accountNo, note: x.note });
+        pf.need();
+        const out = await api('/api/receipts', { action: 'create-joint', bookingId, receivedOn: x.receivedOn, amount: x.amount, mode: x.mode, bank: x.bank, instrumentNo: x.instrumentNo, accountNo: x.accountNo, note: x.note, ...pf.body() });
         toast(`Payment saved for jodi flats ${out.units}. It counts once approved (or matched on the bank statement).`);
         after(); receiptDocDialog(out.id); return;
       }
       const splits = Object.fromEntries(Object.keys(HEAD).map((h) => [h, x['s_' + h]]));
-      const body = { action: 'create', bookingId, receivedOn: x.receivedOn, amount: x.amount, mode: x.mode, bank: x.bank, instrumentNo: x.instrumentNo, accountNo: x.accountNo, note: x.note, splits };
+      const body = { action: 'create', bookingId, receivedOn: x.receivedOn, amount: x.amount, mode: x.mode, bank: x.bank, instrumentNo: x.instrumentNo, accountNo: x.accountNo, note: x.note, splits, ...pf.body() };
+      pf.need();
       let made;
       try { made = await api('/api/receipts', body); }
       catch (e) { if (!(e.data && e.data.duplicate) || e.data.blocked || !confirm(e.message + '\n\nSave it anyway?')) throw e; made = await api('/api/receipts', { ...body, allowDuplicate: true }); }
@@ -1876,6 +1927,7 @@
     });
     dl.classList.add('wide');
     const f = $('form', dl);
+    const pf = proofPicker(dl, f);
     const sum = () => { const tot = Object.keys(HEAD).reduce((a, h) => a + toNum(f['s_' + h].value), 0); const amt = toNum(f.amount.value); $('#sumline', dl).textContent = `Parts: ${inr(tot, 2)} of ${inr(amt, 2)}${Math.abs(tot - amt) < 0.005 && amt ? ' ✓' : ''}`; };
     f.addEventListener('input', sum);
     // jodi flats: one payment for the pair, entered once; the split between the flats is the ERP's, not the staff's
@@ -1945,6 +1997,8 @@
           ${['pending', 'approved'].includes(r.status) && anyOf('booking.approve', 'receipt.approve', 'accounts.manage', 'receipt.enter') ? `<button class="ghost small" data-chg="${r.id}" title="Change the amount, date or split: made once Rafi Sir or Sameer approves">Change…</button>` : ''}
           ${r.status === 'bounced' && can('receipt.approve') ? `<button class="ghost small" data-unbounce="${r.id}" title="Marked bounced by mistake">Not bounced</button>` : ''}
           ${r.mode === 'cheque' && !r.bank_status && ['pending', 'approved'].includes(r.status) ? `${!r.handed_on && !r.deposited_on && can('receipt.enter') ? `<button class="ghost small" data-hand="${r.id}">Given to Accounts</button>` : ''}${!r.acc_received_at && !r.deposited_on && canDep ? ` <button class="ghost small" data-rcv="${r.id}" title="The cheque has reached Accounts">Received</button>` : ''}${!r.deposited_on && canDep ? ` <button class="ghost small" data-dep="${r.id}">Deposited</button>` : ''}` : ''}
+          ${r.proof_pages ? `<a class="btn link small" target="_blank" rel="noopener" href="/api/receipts?proof=${r.id}" title="The payment proof${r.proof_pages > 1 ? ' (' + r.proof_pages + ' pages)' : ''}">📎 Proof</a>${r.proof_pages > 1 ? [...Array(r.proof_pages - 1)].map((_, i) => ` <a class="small" target="_blank" rel="noopener" href="/api/receipts?proof=${r.id}&i=${i + 1}">p${i + 2}</a>`).join('') : ''} ` : (['pending', 'approved', 'bounced'].includes(r.status) && anyOf('receipt.enter', 'receipt.approve') ? `<button class="ghost small" data-proof="${r.id}" title="Attach the screenshot, cheque photo, cash receipt or challan">Attach proof</button> ` : '')}
+          ${r.status === 'pending' && anyOf('receipt.enter', 'receipt.approve') ? `<button class="ghost small" data-ref="${r.id}" title="Correct the buyer's bank and the UTR / cheque number">Bank / UTR…</button> ` : ''}
           ${['pending', 'approved'].includes(r.status) ? `<button class="ghost small" data-doc="${r.id}" title="${r.receipt_no ? 'Receipt ' + esc(r.receipt_no) + (r.receipt_sent_at ? ', emailed' : '') : 'Give the buyer a payment receipt'}">${r.receipt_no ? 'Receipt ✓' : 'Receipt'}</button> <a class="btn ghost small" target="_blank" rel="noopener" href="/api/receipts?pdf=${r.id}" title="Open the receipt to print and hand to the buyer">Print</a>` : ''}
           <a class="btn link small" href="#/${can('accounts.view') && !can('demand.raise') ? 'accteam' : 'team'}/${r.booking_id}" title="Dream Chat with the other team about this flat">Chat</a></td></tr>`).join('') || `<tr><td colspan="${depCol ? 11 : 10}" class="muted">Nothing here.</td></tr>`}</table></div>`;
     document.querySelectorAll('.tab[data-t]').forEach((t) => (t.onclick = () => { store.set('erp_rtab', t.dataset.t); receipts(); }));
