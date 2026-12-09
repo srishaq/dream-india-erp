@@ -25,7 +25,9 @@ module.exports = route({
     const q = req.query || {};
     if (!(await TF.check(q.key))) throw fail(401, 'Wrong or missing key.');
     if (q.what === 'feed') {
-      const raw0 = await TF.rows({});
+      // the add-on only creates vouchers: an entry it has fetched once is not sent again (even if Tally's confirmation
+      // never came back), so Tally never gets it twice; ones changed after that are left for the accounts team (Tally link page)
+      const raw0 = (await TF.rows({})).filter((v) => !v.tally_at && !v.tally_pulled_at);
       const list = await T.ledgerFor(TF.mapped(raw0, (await TF.settings()).ledgerMap));
       await TF.notePull(list.length, raw0);
       return xmlOut(res, T.feedXml(list));
