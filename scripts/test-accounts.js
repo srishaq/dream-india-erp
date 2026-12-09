@@ -113,6 +113,14 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const zd = await admin(`/api/books-crm?project=${sig.id}&unit=Z-901`);
     assert.ok(!zd.books.some((x) => x.returnedOn), 'the second deposit is not shown as returned');
     await db.q('delete from acc_receipts where id = any($1::int[])', [zr.map((x) => x.id)]); await db.q('delete from acc_payments where id = $1', [zp.id]);
+    // SDR received and paid on to the government the next day (a bank-statement payment with no head, or one headed for
+    // stamp duty) is not a returned cheque (9 Dec 2026: B-2902's â‚¹7,71,000 SDR was taken off)
+    const sr = [await ins('2026-11-10', 771000, null), await ins('2026-11-12', 56000, null)];
+    const sp = [await db.one("insert into acc_payments (book, ref_id, txn_date, bank, amount, unit_no, head, description) values ('signature', 'ZTP2', '2026-11-11', 'Yes RERA Collection 100% (0700)', 771000, 'Z-901', null, 'SBIEPAY GRAS CHALLAN') returning id"),
+      await db.one("insert into acc_payments (book, ref_id, txn_date, bank, amount, unit_no, head, description) values ('signature', 'ZTP3', '2026-11-13', 'Yes RERA Collection 100% (0700)', 56000, 'Z-901', 'Stamp Duty Paid', 'IGR registration') returning id")];
+    const zrow2 = (await admin(`/api/books-crm?project=${sig.id}`)).rows.find((r) => r.unit === 'Z-901');
+    assert.equal(zrow2.returned, 0, JSON.stringify(zrow2)); assert.equal(zrow2.books, 771000 + 56000);
+    await db.q('delete from acc_receipts where id = any($1::int[])', [sr.map((x) => x.id)]); await db.q('delete from acc_payments where id = any($1::int[])', [sp.map((x) => x.id)]);
   });
   await step('CP Commissions: brokerage released comes in on the booking, counted as paid once verified', async () => {
     const p = await admin(`/api/partners?project=${sig.id}&ledger=1`); const r = p.bookings.find((x) => x.unit_no === 'A-1001');
