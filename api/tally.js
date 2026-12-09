@@ -47,7 +47,7 @@ module.exports = route({
   },
   POST: async (req, res) => {
     const q = req.query || {};
-    if (!(await TF.check(q.key))) throw fail(401, 'Wrong or missing key.');
+    if (!(await TF.check(q.key))) { await TF.noteCall({ what: q.what, error: 'wrong or missing key' }).catch(() => null); throw fail(401, 'Wrong or missing key.'); }
     const body = await raw(req);
     const note = (extra) => TF.noteCall({ what: q.what, bytes: body.length, type: String(req.headers['content-type'] || '').slice(0, 60), head: body.slice(0, 120), ...extra }).catch(() => null);
     try { return await post(q, body, res, note); } catch (e) { await note({ error: String(e.message || e).slice(0, 300) }); throw e; }
