@@ -99,6 +99,7 @@ module.exports = route({
       res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'private, max-age=300');
       return res.end(pg.data);
     }
+    if (req.query.namedry) { if (!(u.role === 'admin' || has(u, 'receipt.approve') || has(u, 'accounts.manage'))) throw fail(403, 'Your role does not allow this.'); return res.json(await require('../lib/cheque-match').nameDryRun()); }
     if (req.query.cfg) { const c = await PROOF.settings(); return res.json({ proofRequired: !!c.proofRequired, nameMatch: !!c.nameMatch, autoApprove: c.autoApprove !== false }); }
     if (req.query.banks) return res.json({ banks: await db.q("select name from acc_banks where active order by name") });
     // all the flat's receipts in one PDF, and with ?letter=1 the latest demand letter and its architect's certificate

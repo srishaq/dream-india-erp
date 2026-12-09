@@ -61,6 +61,24 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       await db.q("update receipts set status = 'approved' where id = $1", [a.id]);
       assert.equal((await admin('/api/receipts', { action: 'edit-ref', id: a.id, instrumentNo: 'X1' })).status, 409);
     });
+    await step('a transfer without its UTR on the statement is found by name, amount and date; approved once switched on', async () => {
+      const y = await db.one("insert into buyers (name, phone) values ('Zoya Shabbir Mistry', '9000000001') returning id");
+      await db.q('insert into booking_applicants (booking_id, buyer_id, seq) values ($1, $2, 1)', [bk, y.id]);
+      const c = await admin('/api/receipts', { ...base, amount: '210000', splits: { av: '200000', gst: '10000' }, receivedOn: '2026-12-07', instrumentNo: 'GPAY-ORDER-998877', proof: [page] });
+      assert.equal(c.status, 200, c.error);
+      // the bank line: another reference, the buyer's name cut short; and one for someone else with the same amount
+      await db.q(`insert into acc_receipts (book, ref_id, txn_date, bank, amount, description, reference) values
+        ('signature', 'BSZ1', '2026-12-08', 'Yes RERA Collection 100% (0700)', 210000, 'NEFT-HDFCN52026120899-ZOYA SHABBIR MIST-HDFC0000001', 'HDFCN52026120899'),
+        ('signature', 'BSZ2', '2026-12-08', 'Yes RERA Collection 100% (0700)', 210000, 'NEFT-SBIN0001-RAHUL VERMA', 'SBIN0001')`);
+      const dry = await admin('/api/receipts?namedry=1'); assert.equal(dry.status, 200, dry.error);
+      assert.ok(dry.wouldLink.some((w) => w.id === c.id && w.line === 'BSZ1'), JSON.stringify(dry));
+      let r = await admin('/api/receipts', { action: 'bankcheck' }); assert.equal(r.status, 200, r.error);
+      let row = await db.one('select status, bank_match, bank_ref from receipts where id = $1', [c.id]);
+      assert.equal(row.bank_match, 'name, amount and date'); assert.equal(row.bank_ref, 'BSZ1'); assert.equal(row.status, 'pending', 'waits until switched on');
+      await admin('/api/receipts', { action: 'settings', nameMatch: true });
+      r = await admin('/api/receipts', { action: 'bankcheck' });
+      row = await db.one('select status from receipts where id = $1', [c.id]); assert.equal(row.status, 'approved');
+    });
     console.log(`\n${n} receipt proof checks passed.`);
     process.exit(0);
   } catch (e) { console.error(e); process.exit(1); }
