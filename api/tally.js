@@ -29,6 +29,19 @@ module.exports = route({
       await TF.notePull(list.length, raw0);
       return xmlOut(res, T.feedXml(list));
     }
+    if (q.what === 'tdl') {
+      // the add-on file with this key in it, as a download (the Tally link page's button does the same in the browser)
+      const base = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
+      const t = await (await fetch(base + '/tally/DreamIndia-ERP.tdl', { cache: 'no-store' })).text();
+      if (!/DIERP Sync/.test(t)) throw fail(500, 'The add-on file could not be read.');
+      const d = new Date(Date.now() + 5.5 * 3600e3), fy = d.getUTCMonth() >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+      const f = t.replace(/__KEY__/g, String(q.key)).replace(/__BASE__/g, base).replace(/__COMPANY__/g, (await TF.settings()).company || '')
+        .replace(/__MADE__/g, d.toISOString().slice(0, 10)).replace(/__FROM__/g, `1-Apr-${fy}`);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', 'attachment; filename="DreamIndia-ERP.tdl"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(f);
+    }
     throw fail(400, 'Unknown request.');
   },
   POST: async (req, res) => {
