@@ -23,7 +23,7 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
   try {
     const admin = client();
     await admin('/api/session', { action: 'setup', name: 'Admin', username: 'admin', password: 'admin-password-1' });
-    const k = await admin('/api/accounts', { action: 'tally-link', newKey: true, start: '2026-12-01', company: 'Prime Realtors' });
+    const k = await admin('/api/accounts', { action: 'tally-link', newKey: true, start: '2026-12-05', company: 'Prime Realtors' });
     assert.ok(k.key, JSON.stringify(k)); const key = k.key;
 
     await step('without the key nothing is given or taken', async () => {
@@ -32,12 +32,14 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.equal((await tally('what=ack&key=wrong', '<ENVELOPE/>')).status, 401);
     });
 
-    await step("Tally's vouchers of the period line the ERP up (as the register upload does)", async () => {
+    await step("Tally's vouchers before the start date line the ERP up; later ones are ignored", async () => {
       const xml = `<ENVELOPE>
         <VOUCHER><DATE>3-Dec-2026</DATE><VTYPE>Receipt</VTYPE><PARENT>Receipt</PARENT><VNO>71</VNO><NARR>Interest &amp; FD</NARR>
           <LINE><LEDGER>Syed Rafi Ishaq - Current A/c</LEDGER><AMT>100000.00</AMT><DR>No</DR></LINE><LINE><LEDGER>${HD}</LEDGER><AMT>100000.00</AMT><DR>Yes</DR></LINE></VOUCHER>
         <VOUCHER><DATE>4-Dec-2026</DATE><VTYPE>Payment</VTYPE><PARENT>Payment</PARENT><VNO>1801</VNO><NARR></NARR>
           <LINE><LEDGER>SKYWAY RMC PLANTS PVT LTD</LEDGER><AMT>40000.00</AMT><DR>Yes</DR></LINE><LINE><LEDGER>${HD}</LEDGER><AMT>40000.00</AMT><DR>No</DR></LINE></VOUCHER>
+        <VOUCHER><DATE>6-Dec-2026</DATE><VTYPE>Payment</VTYPE><PARENT>Payment</PARENT><VNO>1802</VNO><NARR>made in Tally after the start</NARR>
+          <LINE><LEDGER>SKYWAY RMC PLANTS PVT LTD</LEDGER><AMT>777.00</AMT><DR>Yes</DR></LINE><LINE><LEDGER>${HD}</LEDGER><AMT>777.00</AMT><DR>No</DR></LINE></VOUCHER>
         <VOUCHER><DATE>4-Dec-2026</DATE><VTYPE>Sales</VTYPE><PARENT>Sales</PARENT><VNO>9</VNO><LINE><LEDGER>X</LEDGER><AMT>1</AMT><DR>Yes</DR></LINE></VOUCHER>
       </ENVELOPE>`;
       const r = await tally(`what=daybook&key=${key}&from=1-Dec-2026&to=8-Dec-2026`, xml);
@@ -45,6 +47,7 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       const p = await db.one("select amount, payee, bank, source from acc_payments where book = 'signature' and amount = 40000");
       assert.equal(p.payee, 'SKYWAY RMC PLANTS PVT LTD'); assert.equal(p.bank, 'Prime HDFC (8650)');
       const rc = await db.one("select amount from acc_receipts where book = 'signature' and amount = 100000"); assert.ok(rc);
+      assert.ok(!(await db.one("select 1 as x from acc_payments where amount = 777")), 'from the start date the ERP is the master: Tally vouchers are not brought in');
     });
 
     await step("the ERP's own entries go to Tally with the buyer's Tally ledger, then are confirmed", async () => {

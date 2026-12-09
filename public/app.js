@@ -5020,7 +5020,7 @@
       if ($('#tlMapSave')) $('#tlMapSave').onclick = async () => { const m = {}; document.querySelectorAll('.tlMap').forEach((i) => { if (i.value.trim()) m[i.dataset.k] = i.value.trim(); }); try { await api('/api/accounts', { action: 'tally-link', ledgerMap: m }); toast('Ledger names saved.'); } catch (e) { alert(e.message); } };
       if ($('#tlTdl')) $('#tlTdl').onclick = async () => {
         const t = await (await fetch('/tally/DreamIndia-ERP.tdl', { cache: 'no-store' })).text();
-        const f = t.replace(/__KEY__/g, shownKey).replace(/__BASE__/g, location.origin).replace(/__COMPANY__/g, T.company || '').replace(/__MADE__/g, new Date().toLocaleString('en-IN'));
+        const f = t.replace(/__KEY__/g, shownKey).replace(/__BASE__/g, location.origin).replace(/__COMPANY__/g, T.company || '').replace(/__MADE__/g, new Date().toLocaleString('en-IN')).replace(/__FROM__/g, (() => { const d = new Date(); return '1-Apr-' + (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1); })());
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([f], { type: 'text/plain' })); a.download = 'DreamIndia-ERP.tdl'; document.body.appendChild(a); a.click(); a.remove();
       };
       if ($('#tlSave')) $('#tlSave').onclick = async () => { try { await api('/api/accounts', { action: 'tally-link', company: $('#tlCo').value, start: $('#tlStart').value }); toast('Saved.'); tlink(); } catch (e) { alert(e.message); } };

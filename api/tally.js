@@ -38,7 +38,12 @@ module.exports = route({
     if (q.what === 'daybook') {
       const from = T.dateOf(q.from), to = T.dateOf(q.to);
       if (!from || !to || from > to) throw fail(400, 'The period is missing.');
-      const r = await T.syncDaybook(body, { from, to: to > today() ? today() : to }, today());
+      // the ERP is the master from the start date: only Tally's vouchers dated before it line the ERP up
+      const start = (await TF.settings()).start;
+      let upto = to > today() ? today() : to;
+      if (start) { const d = new Date(start + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); const before = d.toISOString().slice(0, 10); if (before < upto) upto = before; }
+      if (from > upto) return xmlOut(res, answer({ status: 'ok', vouchers: 0, note: 'Nothing before the start date in this period.' }));
+      const r = await T.syncDaybook(body, { from, to: upto }, upto);
       // the ERP's bank receipts found in Tally may now match buyers' receipts
       await require('../lib/cheque-match').run({ trigger: 'tally' }).catch(() => null);
       return xmlOut(res, answer({ status: 'ok', vouchers: r.vouchers, receipts: r.receipts || {}, payments: r.payments || {} }));
