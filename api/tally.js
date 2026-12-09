@@ -1,0 +1,52 @@
+// The "Sync with ERP" button in TallyPrime (lib/tally-tdl.js), with the Tally link key in the URL (?key=…):
+// GET  ?what=feed                          the ERP's entries Tally does not have yet, as plain XML
+// POST ?what=daybook&from=…&to=…  (XML)    Tally's vouchers of the period: the ERP lined up with them
+// POST ?what=ack  (XML)                    which entries Tally made into vouchers
+// The add-on file is public/tally/DreamIndia-ERP.tdl; the Tally link page puts the key in, in the browser.
+const TF = require('../lib/tally-feed');
+const T = require('../lib/tally-tdl');
+const { today } = require('../lib/demands');
+const { route, fail } = require('../lib/http');
+
+// the body as Tally posts it (text/xml, or whatever it calls it): the raw text
+async function raw(req) {
+  const b = req.body;
+  if (typeof b === 'string') return b;
+  if (Buffer.isBuffer(b)) return b.toString('utf8');
+  if (b && typeof b === 'object' && Object.keys(b).length) return Object.entries(b).map(([k, v]) => k + (v ? '=' + v : '')).join('&'); // read as a form
+  return new Promise((ok) => { let s = ''; req.on('data', (c) => { s += c; if (s.length > 20e6) req.destroy(); }); req.on('end', () => ok(s)); req.on('error', () => ok(s)); });
+}
+const xmlOut = (res, s) => { res.setHeader('Content-Type', 'text/xml; charset=utf-8'); return res.end(s); };
+const answer = (o) => `<RESPONSE>${Object.entries(o).map(([k, v]) => `<${k.toUpperCase()}>${String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</${k.toUpperCase()}>`).join('')}</RESPONSE>`;
+
+module.exports = route({
+  GET: async (req, res) => {
+    const q = req.query || {};
+    if (!(await TF.check(q.key))) throw fail(401, 'Wrong or missing key.');
+    if (q.what === 'feed') {
+      const raw0 = await TF.rows({});
+      const list = await T.ledgerFor(TF.mapped(raw0, (await TF.settings()).ledgerMap));
+      await TF.notePull(list.length, raw0);
+      return xmlOut(res, T.feedXml(list));
+    }
+    throw fail(400, 'Unknown request.');
+  },
+  POST: async (req, res) => {
+    const q = req.query || {};
+    if (!(await TF.check(q.key))) throw fail(401, 'Wrong or missing key.');
+    const body = await raw(req);
+    if (q.what === 'daybook') {
+      const from = T.dateOf(q.from), to = T.dateOf(q.to);
+      if (!from || !to || from > to) throw fail(400, 'The period is missing.');
+      const r = await T.syncDaybook(body, { from, to: to > today() ? today() : to }, today());
+      // the ERP's bank receipts found in Tally may now match buyers' receipts
+      await require('../lib/cheque-match').run({ trigger: 'tally' }).catch(() => null);
+      return xmlOut(res, answer({ status: 'ok', vouchers: r.vouchers, receipts: r.receipts || {}, payments: r.payments || {} }));
+    }
+    if (q.what === 'ack') {
+      const r = await TF.ack(T.parseAck(body));
+      return xmlOut(res, answer({ status: 'ok', imported: r.imported, failed: r.failed }));
+    }
+    throw fail(400, 'Unknown request.');
+  },
+});

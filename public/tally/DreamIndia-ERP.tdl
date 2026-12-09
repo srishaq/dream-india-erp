@@ -1,0 +1,219 @@
+;; ===========================================================================================================
+;;  Dream India ERP link for TallyPrime  (Sync with ERP)
+;;  Company: __COMPANY__        Made in the ERP on __MADE__
+;;
+;;  What it does, when "Sync with ERP" is pressed on the Gateway of Tally:
+;;    1. sends this company's vouchers of the last 45 days to the ERP, which lines its registers up with Tally;
+;;    2. fetches the ERP's bank receipts and payments that Tally does not have yet and makes them vouchers here
+;;       (a ledger Tally does not have goes to the ledger "ERP Suspense": create it once under Suspense A/c);
+;;    3. tells the ERP which vouchers were made.
+;;
+;;  Load it once: F1 (Help) > TDL & Add-On > F4 Manage Local TDLs > Load TDL files on startup: Yes >
+;;  List of TDL files to preload: the full path of this file (e.g. C:\...\folder\DreamIndia-ERP.tdl). Then restart TallyPrime.
+;;  This file holds the company's ERP link key: keep it in the company's own folder, do not share it.
+;; ===========================================================================================================
+
+[#Menu: Gateway of Tally]
+	Add	: Item		: At End : Blank
+	Add	: Key Item	: At End : "Sync with ERP" : Y : Call : DIERP Sync
+
+[System: Formula]
+	DIERP Base		: "__BASE__/api/tally?key=__KEY__"
+	DIERP Feed URL		: @@DIERPBase + "&what=feed"
+	DIERP Ack URL		: @@DIERPBase + "&what=ack"
+	DIERP Post URL		: @@DIERPBase + "&what=daybook&from=" + $$String:##DIERPFrom + "&to=" + $$String:##DIERPTo
+	DIERP Live		: NOT $IsCancelled AND NOT $IsOptional
+
+[Variable: DIERP From]
+	Type	: Date
+[Variable: DIERP To]
+	Type	: Date
+[Variable: DIERP Done]
+	Type	: String
+[Variable: DIERP Made]
+	Type	: Number
+[Variable: DIERP Failed]
+	Type	: Number
+
+[System: Variable]
+	DIERP From	: $$MachineDate
+	DIERP To	: $$MachineDate
+	DIERP Done	: ""
+	DIERP Made	: 0
+	DIERP Failed	: 0
+
+;; ---------- the button ----------
+[Function: DIERP Sync]
+	01 : SET : DIERP To : $$MachineDate
+	02 : SET : DIERP From : $$MachineDate - 45
+	03 : SET : DIERP Done : ""
+	04 : SET : DIERP Made : 0
+	05 : SET : DIERP Failed : 0
+	;; 1. Tally's vouchers to the ERP
+	06 : HTTP POST : @@DIERPPostURL : "UTF-8" : DIERP DayBook : DIERP Post Error : DIERP Post Done
+	;; 2. the ERP's entries into Tally
+	07 : WALK COLLECTION : DIERP Feed
+	08 :   CALL : DIERP Make Voucher : $ID : $VTYPE : $VDATE : $BANK : $LEDGER : $AMT : $NARR : $CANCEL
+	09 : END WALK
+	;; 3. what was made, back to the ERP
+	10 : IF : NOT $$IsEmpty:##DIERPDone
+	11 :   HTTP POST : @@DIERPAckURL : "UTF-8" : DIERP Ack : DIERP Post Error : DIERP Post Done
+	12 : END IF
+	13 : MSG BOX : "Sync with ERP" : "Vouchers made from the ERP: " + $$String:##DIERPMade + "\nCould not be made: " + $$String:##DIERPFailed + "\nThe ERP has Tally's vouchers of the last 45 days."
+	14 : RETURN
+
+;; one ERP entry: a Receipt (bank Dr, ledger Cr) or a Payment (ledger Dr, bank Cr)
+[Function: DIERP Make Voucher]
+	Parameter : pID		: String
+	Parameter : pType	: String
+	Parameter : pDate	: String
+	Parameter : pBank	: String
+	Parameter : pLedger	: String
+	Parameter : pAmt	: String
+	Parameter : pNarr	: String
+	Parameter : pCancel	: String
+	Variable  : vLed	: String
+	Variable  : vBank	: String
+	Variable  : vAmt	: Amount
+	Variable  : vRec	: Logical
+	01 : IF : $$IsEqual:##pCancel:"Yes"
+	02 :   RETURN
+	03 : END IF
+	04 : SET : vLed : ##pLedger
+	05 : IF : $$IsEmpty:$Name:Ledger:##vLed
+	06 :   SET : vLed : "ERP Suspense"
+	07 : END IF
+	08 : SET : vBank : ##pBank
+	09 : IF : $$IsEmpty:$Name:Ledger:##vBank
+	10 :   SET : DIERP Failed : ##DIERPFailed + 1
+	11 :   SET : DIERP Done : ##DIERPDone + ##pID + ":error:bank ledger " + ##pBank + " is not in Tally;"
+	12 :   RETURN
+	13 : END IF
+	14 : SET : vAmt : $$AsAmount:##pAmt
+	15 : SET : vRec : $$IsEqual:##pType:"Receipt"
+	16 : NEW OBJECT : Voucher
+	17 : SET VALUE : Date : $$Date:##pDate
+	18 : SET VALUE : EffectiveDate : $$Date:##pDate
+	19 : SET VALUE : VoucherTypeName : ##pType
+	20 : SET VALUE : VoucherNumber : ##pID
+	21 : SET VALUE : Narration : ##pNarr
+	22 : SET VALUE : PersistedView : "Accounting Voucher View"
+	23 : INSERT COLLECTION OBJECT : AllLedgerEntries
+	24 : SET VALUE : LedgerName : if ##vRec then ##vBank else ##vLed
+	25 : SET VALUE : IsDeemedPositive : Yes
+	26 : SET VALUE : Amount : -1 * ##vAmt
+	27 : SET TARGET : ..
+	28 : INSERT COLLECTION OBJECT : AllLedgerEntries
+	29 : SET VALUE : LedgerName : if ##vRec then ##vLed else ##vBank
+	30 : SET VALUE : IsDeemedPositive : No
+	31 : SET VALUE : Amount : ##vAmt
+	32 : SET TARGET : ..
+	33 : CREATE TARGET
+	34 : IF : $$LastResult
+	35 :   SET : DIERP Made : ##DIERPMade + 1
+	36 :   SET : DIERP Done : ##DIERPDone + ##pID + ":ok;"
+	37 : ELSE
+	38 :   SET : DIERP Failed : ##DIERPFailed + 1
+	39 :   SET : DIERP Done : ##DIERPDone + ##pID + ":error:Tally did not accept the voucher;"
+	40 : END IF
+	41 : RETURN
+
+;; ---------- what the ERP sends: <ENVELOPE><VOUCHER><ID/><VTYPE/><VDATE/><BANK/><LEDGER/><AMT/><NARR/><CANCEL/></VOUCHER>…</ENVELOPE> ----------
+[Collection: DIERP Feed]
+	Data Source	: HTTP XML : @@DIERPFeedURL
+	XML Object Path	: VOUCHER : 1 : ENVELOPE
+
+;; ---------- what Tally sends: its vouchers of the period ----------
+[Collection: DIERP Vouchers]
+	Type	: Voucher
+	Fetch	: Date, VoucherTypeName, VoucherNumber, Narration, IsCancelled, IsOptional, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount
+	Filter	: DIERP Live
+
+[Report: DIERP DayBook]
+	Form	: DIERP DayBook
+	Set	: SVFromDate : ##DIERPFrom
+	Set	: SVToDate : ##DIERPTo
+
+[Form: DIERP DayBook]
+	Part	: DIERP DayBook
+	XML Tag	: "ENVELOPE"
+
+[Part: DIERP DayBook]
+	Line	: DIERP Vch
+	Repeat	: DIERP Vch : DIERP Vouchers
+	Scroll	: Vertical
+
+[Line: DIERP Vch]
+	Fields	: DIERP VDate, DIERP VType, DIERP VParent, DIERP VNo, DIERP VNarr
+	Explode	: DIERP Lines
+	XML Tag	: "VOUCHER"
+
+[Field: DIERP VDate]
+	Set as	: $$String:$Date
+	XML Tag	: "DATE"
+[Field: DIERP VType]
+	Set as	: $VoucherTypeName
+	XML Tag	: "VTYPE"
+[Field: DIERP VParent]
+	Set as	: $Parent:VoucherType:$VoucherTypeName
+	XML Tag	: "PARENT"
+[Field: DIERP VNo]
+	Set as	: $VoucherNumber
+	XML Tag	: "VNO"
+[Field: DIERP VNarr]
+	Set as	: $Narration
+	XML Tag	: "NARR"
+
+[Part: DIERP Lines]
+	Line	: DIERP Led
+	Repeat	: DIERP Led : AllLedgerEntries
+	Scroll	: Vertical
+
+[Line: DIERP Led]
+	Fields	: DIERP LName, DIERP LAmt, DIERP LDr
+	XML Tag	: "LINE"
+
+[Field: DIERP LName]
+	Set as	: $LedgerName
+	XML Tag	: "LEDGER"
+[Field: DIERP LAmt]
+	Set as	: $$String:($$Abs:$Amount):"NoComma"
+	XML Tag	: "AMT"
+[Field: DIERP LDr]
+	Set as	: if $$IsDebit:$Amount then "Yes" else "No"
+	XML Tag	: "DR"
+
+;; ---------- what was made: <ENVELOPE><DONE>ID:ok;ID:error:reason;…</DONE></ENVELOPE> ----------
+[Report: DIERP Ack]
+	Form	: DIERP Ack
+[Form: DIERP Ack]
+	Part	: DIERP Ack
+	XML Tag	: "ENVELOPE"
+[Part: DIERP Ack]
+	Line	: DIERP Ack
+[Line: DIERP Ack]
+	Field	: DIERP Ack
+[Field: DIERP Ack]
+	Set as	: ##DIERPDone
+	XML Tag	: "DONE"
+
+;; ---------- what the ERP answered ----------
+[Report: DIERP Post Done]
+	Form	: DIERP Post Done
+[Form: DIERP Post Done]
+	Part	: DIERP Post Done
+[Part: DIERP Post Done]
+	Line	: DIERP Post Done
+[Line: DIERP Post Done]
+	Field	: Name Field
+	Local	: Field : Name Field : Set as : "Sent to the ERP."
+
+[Report: DIERP Post Error]
+	Form	: DIERP Post Error
+[Form: DIERP Post Error]
+	Part	: DIERP Post Error
+[Part: DIERP Post Error]
+	Line	: DIERP Post Error
+[Line: DIERP Post Error]
+	Field	: Name Field
+	Local	: Field : Name Field : Set as : "The ERP could not be reached or refused the data. Check the internet connection and try again; if it repeats, tell the ERP team."
