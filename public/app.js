@@ -4285,7 +4285,7 @@
         store.set('erp_bills_q', q); store.set('erp_bills_st', st);
         const rows = d.bills.filter((b) => (st === 'all' ? true : st === 'open' ? Math.abs(b.outstanding) >= 1 : b.status === st) && (!q || `${b.party} ${b.billNo} ${b.expense} ${b.tally || ''}`.toLowerCase().includes(q)));
         $('#blT').innerHTML = rows.length ? `<table><tr><th>Bill date</th><th>Vendor</th><th>Bill no.</th><th class="num">Taxable</th><th class="num">GST</th><th class="num">Total</th><th class="num">TDS</th><th class="num">Paid</th><th class="num">Notes</th><th class="num">Outstanding</th><th></th></tr>
-          ${rows.slice(0, 400).map((b) => `<tr class="click" data-bill="${b.id}"><td>${fmtD(b.billDate)}</td><td><a href="#" data-vend="${esc(b.vendor)}">${esc(b.party)}</a></td><td>${esc(b.billNo)}${b.manual ? ' <span class="pill grey">ERP</span>' : ''}</td>
+          ${rows.slice(0, 400).map((b) => `<tr class="click" data-bill="${b.id}"><td>${fmtD(b.billDate)}</td><td><a href="#" data-vend="${esc(b.vendor)}">${esc(b.party)}</a></td><td>${esc(b.billNo)}${b.manual ? ` <span class="pill grey">${b.pdc ? 'PDC' : 'ERP'}</span> <span class="pill ${/^Waiting|could not/.test(b.tallyState || '') ? 'warn' : /Tally/.test(b.tallyState || '') && !/next sync/.test(b.tallyState) ? 'good' : 'grey'}" title="${esc(b.tallyState || '')}">${/^Waiting/.test(b.tallyState || '') ? 'Not to Tally yet' : /could not/.test(b.tallyState || '') ? 'Tally error' : /next sync/.test(b.tallyState || '') ? 'To Tally tonight' : 'In Tally'}</span>` : ''}</td>
             <td class="num">${amt(b.taxable)}</td><td class="num">${amt(b.gst)}</td><td class="num">${amt(b.total)}</td><td class="num">${amt(b.tds)}</td><td class="num">${amt(b.paid)}</td><td class="num">${amt(b.notes)}</td><td class="num"><b>${amt(b.outstanding)}</b></td><td>${stPill(b.status)}</td></tr>`).join('')}</table>
           ${rows.length > 400 ? `<p class="muted">Showing 400 of ${rows.length}: search to narrow.</p>` : ''}` : '<p class="muted">No bill matches.</p>';
       };
@@ -4321,9 +4321,15 @@
       <datalist id="blVendors"></datalist>
       <div class="row">${f('taxable', 'Taxable value', b && b.taxable, 'inputmode="decimal" required')}${f('cgst', 'CGST', b && b.cgst, 'inputmode="decimal"')}${f('sgst', 'SGST', b && b.sgst, 'inputmode="decimal"')}${f('igst', 'IGST', b && b.igst, 'inputmode="decimal"')}</div>
       <div class="row">${f('total', 'Total bill (blank: taxable + GST)', b && b.total, 'inputmode="decimal"')}${f('tdsSection', 'TDS section', b && b.tdsSection, 'placeholder="194C"')}${f('tds_rate', 'TDS rate (e.g. 0.02)', b && b.tdsRate, 'inputmode="decimal"')}${f('tds', 'TDS deducted', b && b.tds, 'inputmode="decimal"')}</div>
-      <div class="row">${f('expense', 'Expense / what for', b && b.expense)}${f('pan', 'PAN', b && b.pan)}${f('gstin', 'GSTIN', b && b.gstin)}</div>
+      <div class="row">${f('expense', 'Expense ledger in Tally (e.g. RMC - M-45)', b && b.expense, 'list="blExp"')}<datalist id="blExp"></datalist>${f('pan', 'PAN', b && b.pan)}${f('gstin', 'GSTIN', b && b.gstin)}</div>
       <div class="row">${f('note', 'Note', b && b.note)}</div>`,
     async (x) => { const r = await api('/api/bills', { action: 'save', id: b ? b.id : null, data: x }); toast('Saved.'); if (after) after(r); else billDetail(r.id); });
+    // vendors and expense ledgers as Tally spells them, so the bill can go to Tally
+    api('/api/bills?ledgers=1').then((L) => {
+      const o = (a) => a.map((v) => `<option value="${esc(v)}">`).join('');
+      if ($('#blVendors')) $('#blVendors').innerHTML = o(L.vendors || []);
+      if ($('#blExp')) $('#blExp').innerHTML = o(L.expense || []);
+    }).catch(() => null);
   }
   async function billDetail(id) {
     const d = await api('/api/bills?id=' + id);
@@ -4331,7 +4337,7 @@
     const dl = document.createElement('dialog'); dl.className = 'wide'; dl.style.width = 'min(1100px, calc(100vw - 32px))';
     const money = (v) => (v == null ? '—' : inr(v, 2));
     dl.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><h2 style="margin:0">${esc(b.party)} · bill ${esc(b.billNo || '—')}</h2><button class="ghost" data-x>Close</button></div>
-      <p class="muted">${fmtD(b.billDate)}${b.tally ? ' · Tally ' + esc(b.tally) : ' · added in the ERP'}${b.expense ? ' · ' + esc(b.expense) : ''}${b.gstin ? ' · GSTIN ' + esc(b.gstin) : ''}${b.pan ? ' · PAN ' + esc(b.pan) : ''}</p>
+      ${b.manual && b.tallyState ? `<p class="small"><b>Tally:</b> ${esc(b.tallyState)}</p>` : ''}<p class="muted">${fmtD(b.billDate)}${b.tally ? ' · Tally ' + esc(b.tally) : ' · added in the ERP'}${b.expense ? ' · ' + esc(b.expense) : ''}${b.gstin ? ' · GSTIN ' + esc(b.gstin) : ''}${b.pan ? ' · PAN ' + esc(b.pan) : ''}</p>
       <div class="kpis">${kpi(inr(b.taxable, 2), 'taxable')}${kpi(b.igst ? 'IGST ' + inr(b.igst, 2) : b.cgst || b.sgst ? `CGST ${inr(b.cgst || 0, 2)} + SGST ${inr(b.sgst || 0, 2)}` : inr(b.gst, 2), 'GST')}${kpi(inr(b.total, 2), 'total bill')}${kpi(inr(b.tds, 2), 'TDS ' + (b.tdsSection || ''))}${kpi(inr(b.outstanding, 2), 'outstanding', b.outstanding > 1 ? 'warn' : '')}</div>
       <h3>History</h3><div class="table-wrap"><table><tr><th>Date</th><th>What</th><th>Ref</th><th class="num">Amount</th><th class="num">Balance</th><th></th></tr>
       ${d.history.map((h) => `<tr><td>${fmtD(h.date)}</td><td>${h.kind === 'bill' ? 'Bill (net of TDS)' : h.kind === 'payment' ? `Payment · ${esc(h.bank || '')}${h.payment && Math.abs(h.payment - h.amount) > 1 ? ` (part of ${inr(h.payment)})` : ''}` : esc(h.type || 'Note')}${h.how ? ` <span class="muted small">· ${esc(h.how)}</span>` : ''}</td><td>${esc(h.ref || '')}</td>

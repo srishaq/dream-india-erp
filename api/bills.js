@@ -27,7 +27,15 @@ module.exports = route({
     const q = req.query || {}, book = books.cur();
     if (q.id) { const d = await B.detail(intOr(q.id), book); if (!d) throw fail(404, 'That bill is not there.'); return res.json({ ...d, can: { edit: edit(u) } }); }
     if (q.vendor) return res.json({ ...(await B.vendor(String(q.vendor), book)), can: { edit: edit(u) } });
+    if (q.ledgers) { // Tally's ledger names: vendors (parties of its bills) and the expense ledgers its bills use, then the rest
+      const L = await require('../lib/bill-tally').known(book);
+      const vend = (await db.q('select party, count(*)::int as k from acc_vendor_bills where book = $1 and not manual group by party order by k desc', [book])).map((r) => r.party);
+      const exp = new Map(); for (const r of await db.q('select expense from acc_vendor_bills where book = $1 and not manual and expense is not null', [book])) for (const e of String(r.expense).split(/\s*,\s*/)) exp.set(e, (exp.get(e) || 0) + 1);
+      const ex = [...exp.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+      return res.json({ vendors: vend, expense: [...new Set([...ex, ...L.filter((x) => !/^[AB]\s*-?\s*\d{3}|\d{6,}/i.test(x))])] });
+    }
     if (q.tolink) return res.json({ rows: await B.toLink(book) });
+    await require('../lib/bill-tally').fromPdc(book).catch(() => null); // PDC invoices are bills too
     const list = await B.all(book);
     const tot = (k) => Math.round(list.reduce((a, b) => a + b[k], 0) * 100) / 100;
     return res.json({ book: books.info(book), bills: list, vendors: B.vendors(list), totals: { bills: list.length, total: tot('total'), tds: tot('tds'), paid: tot('paid'), notes: tot('notes'), outstanding: tot('outstanding') }, can: { edit: edit(u) } });

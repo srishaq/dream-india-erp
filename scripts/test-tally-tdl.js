@@ -64,6 +64,33 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.ok((await db.one("select tally_at from acc_receipts where ref_id = 'BS90001'")).tally_at);
       assert.ok(!/BS90001/.test((await tally(`what=feed&key=${key}`)).text), 'sent once');
     });
+    await step('bills entered in the ERP go as Purchase vouchers once Tally has every ledger; PDC invoices become bills, held', async () => {
+      // Tally's ledgers, as its own bills and journals show them (synthetic names)
+      await db.q(`insert into acc_vendor_bills (book, tally_key, party, bill_date, vch_type, vch_no, inv_no, expense, taxable, gst, total, tds, net) values
+        ('signature', 'T-1', 'Alpha Concrete Pvt Ltd', '2026-10-01', 'Purchase', '11', 'AC-1', 'RMC - M-45', 1000, 180, 1180, 1, 1179)`);
+      await db.q(`insert into acc_journals (book, ref_id, txn_date, ledger, debit, credit) values ('signature', 'J1', '2026-10-01', 'CGST - Purchase', 1, 0), ('signature', 'J1', '2026-10-01', 'SGST - Purchase', 1, 0),
+        ('signature', 'J1', '2026-10-01', 'TDS 194Q @0.10%', 0, 1), ('signature', 'J1', '2026-10-01', 'TDS on Contractor 194C', 0, 1), ('signature', 'J1', '2026-10-01', 'Round Off', 0, 1)`);
+      await db.q(`insert into acc_vendor_bills (book, tally_key, party, bill_date, inv_no, inv_date, expense, taxable, cgst, sgst, igst, gst, total, tds_section, tds, net, manual) values
+        ('signature', 'E-1', 'ALPHA CONCRETE PVT. LTD.', '2026-12-03', 'AC-9', '2026-12-03', 'rmc m-45', 10000, 900, 900, 0, 1800, 11800, '194Q', 10, 11790, true),
+        ('signature', 'E-2', 'Beta Traders', '2026-12-04', 'B-1', '2026-12-04', 'RMC - M-45', 100, 9, 9, 0, 18, 118, null, 0, 118, true),
+        ('signature', 'E-3', 'Alpha Concrete Pvt Ltd', '2026-12-04', 'AC-1', '2026-12-04', 'RMC - M-45', 1000, 90, 90, 0, 180, 1180, '194Q', 1, 1179, true)`);
+      await db.q(`insert into acc_pdc (book, issued_to, amount, due_date, cheque_no, pdc_type, purpose, description, invoice_date, invoice_no, invoice_amount, cgst, sgst, tds_section, tds_amount) values
+        ('signature', 'Alpha Concrete Pvt Ltd', 47042.10, '2026-12-10', '420082', 'Purchase', 'RMC', 'RMC - M-45', '2026-11-01', 'AC-50', 39900, 3591, 3591, '194Q 0.1% (goods: RMC, steel)', 39.90),
+        ('signature', 'Alpha Concrete Pvt Ltd', 1179, '2026-12-10', '420082', 'Purchase', 'RMC', 'RMC - M-45', '2026-10-01', 'AC-1', 1000, 90, 90, '194Q', 1)`);
+      const f = await tally(`what=feed&key=${key}`);
+      const v = f.text.match(/<VOUCHER><ID>PB\d+<\/ID>[\s\S]*?<\/VOUCHER>/g) || [];
+      assert.equal(v.length, 1, f.text);
+      assert.match(v[0], /<L1>RMC - M-45<\/L1><A1>10000.00<\/A1><L2>CGST - Purchase<\/L2><A2>900.00<\/A2><L3>SGST - Purchase<\/L3><A3>900.00<\/A3><L4>TDS 194Q @0.10%<\/L4><A4>-10.00<\/A4><L5>Alpha Concrete Pvt Ltd<\/L5><A5>-11790.00<\/A5>/);
+      assert.match(v[0], /<VDATE>3-Dec-2026<\/VDATE>/); assert.match(v[0], /<REF>AC-9<\/REF>/);
+      const b = await db.q("select party, tally_note, tally_send, pdc_id, tally_pulled_at from acc_vendor_bills where manual order by id");
+      assert.match(b.find((x) => x.party === 'Beta Traders').tally_note, /^Waiting: vendor "Beta Traders" is not a ledger/);
+      assert.match(b.find((x) => x.party === 'Alpha Concrete Pvt Ltd' && !x.pdc_id).tally_note, /^Already in Tally/);
+      const pdc = b.filter((x) => x.pdc_id); assert.equal(pdc.length, 1, 'the PDC invoice Tally already has is not added again');
+      assert.equal(pdc[0].tally_send, false); assert.match(pdc[0].tally_note, /held until released/);
+      const a = await tally(`what=ack&key=${key}`, `<ENVELOPE><DONE>${v[0].match(/<ID>(PB\d+)/)[1]}:ok;</DONE></ENVELOPE>`);
+      assert.match(a.text, /<IMPORTED>1<\/IMPORTED>/);
+      assert.ok(!/<ID>PB/.test((await tally(`what=feed&key=${key}`)).text), 'a bill is sent once');
+    });
     console.log(`\n${n} Tally add-on checks passed.`);
     process.exit(0);
   } catch (e) { console.error(e); process.exit(1); }

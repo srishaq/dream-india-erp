@@ -29,8 +29,13 @@ module.exports = route({
       // never came back), so Tally never gets it twice; ones changed after that are left for the accounts team (Tally link page)
       const raw0 = (await TF.rows({})).filter((v) => !v.tally_at && !v.tally_pulled_at);
       const list = await T.ledgerFor(TF.mapped(raw0, (await TF.settings()).ledgerMap));
-      await TF.notePull(list.length, raw0);
-      return xmlOut(res, T.feedXml(list));
+      // bills entered in the ERP (and PDC invoices once released), as Purchase vouchers, when Tally has every ledger
+      const BT = require('../lib/bill-tally');
+      await BT.fromPdc().catch(() => null);
+      const bills = (await BT.pending().catch(() => [])).filter((b) => !b.hold);
+      await TF.notePull(list.length + bills.length, raw0);
+      await BT.markPulled(bills);
+      return xmlOut(res, T.feedXml(list).replace(/<\/ENVELOPE>$/, BT.feedXml(bills) + '</ENVELOPE>'));
     }
     if (q.what === 'tdl') {
       // the add-on file with this key in it, as a download (the Tally link page's button does the same in the browser)
