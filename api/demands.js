@@ -77,6 +77,16 @@ module.exports = route({
         whatsapp: { connected: wa.configured(), provider: wa.provider(), template: !!(set.waPdfTemplate || set.waEmailTemplate), live: L.live(), testMobile: set.testMobile || null },
         mail: { cannot: L.cannotEmail(set), live: L.live(), testEmail: set.testEmail || null } });
     }
+    // a booking's payment plan: its stages, and which are demanded
+    if (req.query.planOf) {
+      const bk = await db.one('select b.id, b.plan_id, u.project_id, p.name as plan from bookings b join units un on un.id = b.unit_id join buildings u on u.id = un.building_id join payment_plans p on p.id = b.plan_id where b.id = $1', [intOr(req.query.planOf)]);
+      if (!bk) throw fail(404, 'Booking not found.');
+      needProject(u, bk.project_id);
+      const stages = await db.q(`select s.seq, s.name, s.pct, s.construction_linked, (select d.demand_date from demands d where d.booking_id = $2 and d.stage_name = s.name) as demanded
+        from plan_stages s where s.plan_id = $1 order by s.seq`, [bk.plan_id, bk.id]);
+      const users = await db.q('select b.id, un.unit_no from bookings b join units un on un.id = b.unit_id where b.plan_id = $1 order by un.unit_no', [bk.plan_id]);
+      return res.json({ plan: bk.plan, planId: bk.plan_id, stages, bookings: users });
+    }
     // who a stage would charge in a building, before anything is recorded (to check a sheet against the ERP)
     if (req.query.preview) {
       const bld = await db.one('select id, project_id from buildings where id = $1', [intOr(req.query.building)]);
