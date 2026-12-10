@@ -4675,7 +4675,7 @@
     $('#page').innerHTML = '<div class="page-head"><div><h1>Open queries</h1><p class="muted">Working it out… (about half a minute)</p></div></div>';
     const d = await api(`/api/queries?project=${proj || ''}`);
     const amt = (v) => v == null || v === '' ? '' : inr(Math.round(v));
-    const teams = ['All', 'CRM', 'Accounts'];
+    const teams = ['All', 'CRM', 'Accounts', 'By flat'];
     const ED = { kyc: [['pan', 'PAN', 'ABCDE1234F', 120], ['email', 'Email', 'name@mail.com', 170], ['mobile', 'Mobile', '98XXXXXXXX', 120]], tds: [['flat', 'Flat', 'A-1001', 80]], nounit: [['flat', 'Flat', 'A-1001', 80]] };
     const sec = (s, i) => `<details class="panel" ${s.count && i < 2 ? 'open' : ''} data-team="${esc(s.team)}"><summary style="cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${esc(s.title)}</b><span class="pill ${s.count ? 'bad' : 'good'}">${s.count ? s.count.toLocaleString('en-IN') + ' open' : 'None'}</span><span class="pill grey">${esc(s.team)}</span>${s.amount ? `<span class="small muted">${inr(s.amount)}</span>` : ''}</summary>
       <p class="small muted" style="margin:8px 0">${esc(s.fix)} <a href="${s.where}">Open where it is fixed →</a>${s.asOf ? ` · comparison of ${fmtD(String(s.asOf).slice(0, 10))}` : ''}</p>
@@ -4686,7 +4686,12 @@
       <div id="oqOut"></div>
       <div class="panel no-print"><div class="hubtabs" id="oqT">${teams.map((t, i) => `<button type="button" class="${i ? 'ghost' : ''}" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       <div class="table-wrap" style="margin-top:10px"><table><tr><th>Team</th><th>Query</th><th class="num">Open</th><th class="num">Amount</th></tr>${d.sections.map((s) => `<tr><td>${esc(s.team)}</td><td>${esc(s.title)}</td><td class="num">${s.count.toLocaleString('en-IN')}</td><td class="num">${s.amount ? inr(s.amount) : ''}</td></tr>`).join('')}</table></div></div>
-      ${d.sections.map(sec).join('')}`;
+      ${d.sections.map(sec).join('')}
+      <div class="panel" id="oqFlat" hidden><h2>Flat by flat</h2><p class="small muted">Every open item on each flat, from all the lists above, the flats with the most to fix first. Open the flat, fix each item where it says; a fixed item drops off by itself.</p>
+        <div class="table-wrap"><table><tr><th>#</th><th>Flat</th><th class="num">Items</th><th>Team</th><th>What to fix</th><th class="num">Amount</th></tr>
+        ${(d.byFlat || []).slice(0, 600).map((f, i) => `<tr><td>${i + 1}</td><td><b><a href="#/flats?q=${encodeURIComponent(f.unit)}">${esc(f.unit)}</a></b></td><td class="num">${f.items.length}</td><td class="small">${esc(f.teams.join(' + '))}</td>
+          <td class="small">${f.items.map((x) => `<div><a href="${x.where}">${esc(x.list)}</a>: ${esc(x.item)}${x.detail ? ` <span class="muted">· ${esc(x.detail)}</span>` : ''}${x.amount ? ` · ${amt(Math.abs(x.amount))}` : ''}</div>`).join('')}</td><td class="num">${f.amount ? inr(f.amount) : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No flat has anything open.</td></tr>'}</table></div></div>`;
+    if (d.trend && d.trend.length > 1) { const a = d.trend[0], z = d.trend[d.trend.length - 1]; $('#page h1').insertAdjacentHTML('afterend', `<p class="small"><b>${z.total.toLocaleString('en-IN')}</b> open today · <b>${a.total.toLocaleString('en-IN')}</b> on ${fmtD(a.d)} · ${a.total - z.total >= 0 ? `${(a.total - z.total).toLocaleString('en-IN')} cleared` : `${(z.total - a.total).toLocaleString('en-IN')} more`} since then</p>`); }
     $('#oqP').onclick = () => print();
     $('#oqS').onclick = async (e) => {
       const M = {};
@@ -4722,7 +4727,8 @@
     };
     $('#oqT').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const t = b.dataset.t;
       $('#oqT').querySelectorAll('button').forEach((x) => x.classList.toggle('ghost', x !== b));
-      document.querySelectorAll('details[data-team]').forEach((x) => { x.hidden = t !== 'All' && !x.dataset.team.includes(t); }); };
+      document.querySelectorAll('details[data-team]').forEach((x) => { x.hidden = t === 'By flat' || (t !== 'All' && !x.dataset.team.includes(t)); });
+      $('#oqFlat').hidden = t !== 'By flat'; };
   }
 
   async function accChecks() {
