@@ -77,6 +77,13 @@ module.exports = route({
         whatsapp: { connected: wa.configured(), provider: wa.provider(), template: !!(set.waPdfTemplate || set.waEmailTemplate), live: L.live(), testMobile: set.testMobile || null },
         mail: { cannot: L.cannotEmail(set), live: L.live(), testEmail: set.testEmail || null } });
     }
+    // who a stage would charge in a building, before anything is recorded (to check a sheet against the ERP)
+    if (req.query.preview) {
+      const bld = await db.one('select id, project_id from buildings where id = $1', [intOr(req.query.building)]);
+      if (!bld) throw fail(404, 'Building not found.');
+      needProject(u, bld.project_id);
+      return res.json({ rows: await eligible({ building_id: bld.id, stage_name: str(req.query.stage, 120) }) });
+    }
     if (req.query.runAttach) {
       const run = await db.one('select project_id, attach_name from demand_runs where id = $1', [intOr(req.query.runAttach)]);
       if (!run) throw fail(404, 'Run not found.');
@@ -216,10 +223,13 @@ module.exports = route({
         }
         for (const r of rows) if (await raise(t, { bookingId: r.id, stageName: run.stage_name, demandDate: run.demand_date, dueDate: run.due_date, runId: run.id })) { count++; charged.push(r.id); }
         await t.q("update demand_runs set status = 'approved', approved_by = $2, approved_at = now() where id = $1", [run.id, u.id]);
-        await audit.record(t.q, { user: u, action: 'approve', entity: 'demand-run', entityId: run.id, projectId: run.project_id, after: { demandsRaised: count } });
+        await audit.record(t.q, { user: u, action: 'approve', entity: 'demand-run', entityId: run.id, projectId: run.project_id, after: { demandsRaised: count, lettersSentOutside: !!b.lettersSent } });
       });
       // The letters go out by themselves, with a first follow-up on the due date. A problem here never undoes the demands.
-      const letters = charged.length ? await require('../lib/letters').afterRun({ run, bookingIds: charged, user: u }).catch((e) => ({ error: e.message })) : null;
+      // CRM sometimes sends a stage's letters by hand (10 Dec 2026, Aspire's external plumbing stage: many queries); the
+      // demands then go on the buyers' ledgers without the ERP sending them again
+      const letters = b.lettersSent ? { skipped: 'Letters were sent outside the ERP' }
+        : charged.length ? await require('../lib/letters').afterRun({ run, bookingIds: charged, user: u }).catch((e) => ({ error: e.message })) : null;
       return res.json({ ok: true, raised: count, letters, ...(await overview(run.project_id)) });
     }
 
