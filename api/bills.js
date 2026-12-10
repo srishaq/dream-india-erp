@@ -35,7 +35,7 @@ module.exports = route({
       return res.json({ vendors: vend, expense: [...new Set([...ex, ...L.filter((x) => !/^[AB]\s*-?\s*\d{3}|\d{6,}/i.test(x))])] });
     }
     if (q.tolink) return res.json({ rows: await B.toLink(book) });
-    await require('../lib/bill-tally').fromPdc(book).catch(() => null); // PDC invoices are bills too
+    { const BT = require('../lib/bill-tally'); await BT.fromPdc(book).catch(() => null); await BT.pending(book).catch(() => null); } // PDC invoices are bills too; why a bill is not ready for Tally
     const list = await B.all(book);
     const tot = (k) => Math.round(list.reduce((a, b) => a + b[k], 0) * 100) / 100;
     return res.json({ book: books.info(book), bills: list, vendors: B.vendors(list), totals: { bills: list.length, total: tot('total'), tds: tot('tds'), paid: tot('paid'), notes: tot('notes'), outstanding: tot('outstanding') }, can: { edit: edit(u) } });
