@@ -221,9 +221,11 @@ module.exports = route({
           run.demand_date = today(); run.due_date = addDays(today(), require('../lib/demands').daysFor(run.stage_name, await daysToPay(t)));
           await t.q('update demand_runs set demand_date = $2, due_date = $3 where id = $1', [run.id, run.demand_date, run.due_date]);
         }
-        for (const r of rows) if (await raise(t, { bookingId: r.id, stageName: run.stage_name, demandDate: run.demand_date, dueDate: run.due_date, runId: run.id })) { count++; charged.push(r.id); }
+        // flats CRM is holding back for now (10 Dec 2026: A-302 waits for Mubeen's approval) stay out of this run
+        const skip = new Set((Array.isArray(b.skipBookings) ? b.skipBookings : []).map((x) => intOr(x)));
+        for (const r of rows) if (!skip.has(r.id) && await raise(t, { bookingId: r.id, stageName: run.stage_name, demandDate: run.demand_date, dueDate: run.due_date, runId: run.id })) { count++; charged.push(r.id); }
         await t.q("update demand_runs set status = 'approved', approved_by = $2, approved_at = now() where id = $1", [run.id, u.id]);
-        await audit.record(t.q, { user: u, action: 'approve', entity: 'demand-run', entityId: run.id, projectId: run.project_id, after: { demandsRaised: count, lettersSentOutside: !!b.lettersSent } });
+        await audit.record(t.q, { user: u, action: 'approve', entity: 'demand-run', entityId: run.id, projectId: run.project_id, after: { demandsRaised: count, lettersSentOutside: !!b.lettersSent, skipped: [...(Array.isArray(b.skipBookings) ? b.skipBookings : [])] } });
       });
       // The letters go out by themselves, with a first follow-up on the due date. A problem here never undoes the demands.
       // CRM sometimes sends a stage's letters by hand (10 Dec 2026, Aspire's external plumbing stage: many queries); the
