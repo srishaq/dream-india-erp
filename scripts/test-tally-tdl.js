@@ -77,7 +77,8 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       await db.q(`insert into acc_pdc (book, issued_to, amount, due_date, cheque_no, pdc_type, purpose, description, invoice_date, invoice_no, invoice_amount, cgst, sgst, tds_section, tds_amount) values
         ('signature', 'Alpha Concrete Pvt Ltd', 47042.10, '2026-12-10', '420082', 'Purchase', 'RMC', 'RMC - M-45', '2026-11-01', 'AC-50', 39900, 3591, 3591, '194Q 0.1% (goods: RMC, steel)', 39.90),
         ('signature', 'Alpha Concrete Pvt Ltd', 1179, '2026-12-10', '420082', 'Purchase', 'RMC', 'RMC - M-45', '2026-10-01', 'AC-1', 1000, 90, 90, '194Q', 1)`);
-      const f = await tally(`what=feed&key=${key}`);
+      assert.ok(!/<ID>PB/.test((await tally(`what=feed&key=${key}`)).text), 'the old add-on gets no bills');
+      const f = await tally(`what=feed&v=2&key=${key}`);
       const v = f.text.match(/<VOUCHER><ID>PB\d+<\/ID>[\s\S]*?<\/VOUCHER>/g) || [];
       assert.equal(v.length, 1, f.text);
       assert.match(v[0], /<L1>RMC - M-45<\/L1><A1>10000.00<\/A1><L2>CGST - Purchase<\/L2><A2>900.00<\/A2><L3>SGST - Purchase<\/L3><A3>900.00<\/A3><L4>TDS 194Q @0.10%<\/L4><A4>-10.00<\/A4><L5>Alpha Concrete Pvt Ltd<\/L5><A5>-11790.00<\/A5>/);
@@ -89,7 +90,7 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.equal(pdc[0].tally_send, false); assert.match(pdc[0].tally_note, /held until released/);
       const a = await tally(`what=ack&key=${key}`, `<ENVELOPE><DONE>${v[0].match(/<ID>(PB\d+)/)[1]}:ok;</DONE></ENVELOPE>`);
       assert.match(a.text, /<IMPORTED>1<\/IMPORTED>/);
-      assert.ok(!/<ID>PB/.test((await tally(`what=feed&key=${key}`)).text), 'a bill is sent once');
+      assert.ok(!/<ID>PB/.test((await tally(`what=feed&v=2&key=${key}`)).text), 'a bill is sent once');
     });
     console.log(`\n${n} Tally add-on checks passed.`);
     process.exit(0);

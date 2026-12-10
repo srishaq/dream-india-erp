@@ -32,7 +32,7 @@ module.exports = route({
       // bills entered in the ERP (and PDC invoices once released), as Purchase vouchers, when Tally has every ledger
       const BT = require('../lib/bill-tally');
       await BT.fromPdc().catch(() => null);
-      const bills = (await BT.pending().catch(() => [])).filter((b) => !b.hold);
+      const bills = Number(q.v) >= 2 ? (await BT.pending().catch(() => [])).filter((b) => !b.hold) : []; // only the add-on of 10 Dec 2026 on makes bills
       await TF.notePull(list.length + bills.length, raw0);
       await BT.markPulled(bills);
       return xmlOut(res, T.feedXml(list).replace(/<\/ENVELOPE>$/, BT.feedXml(bills) + '</ENVELOPE>'));

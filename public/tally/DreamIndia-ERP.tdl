@@ -23,7 +23,7 @@
 
 [System: Formula]
 	DIERP Base		: "__BASE__/api/tally?key=__KEY__"
-	DIERP Feed URL		: @@DIERPBase + "&what=feed"
+	DIERP Feed URL		: @@DIERPBase + "&what=feed&v=2"
 	DIERP Ack URL		: @@DIERPBase + "&what=ack"
 	DIERP Post URL		: @@DIERPBase + "&what=daybook&from=" + $$String:##DIERPFrom + "&to=" + $$String:##DIERPTo
 	DIERP Live		: NOT $IsCancelled AND NOT $IsOptional
