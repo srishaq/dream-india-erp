@@ -5229,7 +5229,8 @@
     if (!box) return;
     const all = opts(box), q = key(box.dataset.pickTyped || ''), words = q ? q.split(' ') : [];
     const nq = q.replace(/ /g, '');
-    items = all.filter((o) => { const k = key(o.v + ' ' + o.t); return !words.length || words.every((w) => k.includes(w)) || k.replace(/ /g, '').includes(nq); }).slice(0, 300);
+    items = all.filter((o) => { const k = key(o.v + ' ' + o.t); return !words.length || words.every((w) => k.includes(w)) || k.replace(/ /g, '').includes(nq); })
+      .map((o, i) => [o, i, /^[a-z]/i.test(o.v) && !/\d{6,}/.test(o.v) ? 0 : 1]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map((x) => x[0]).slice(0, 300); // real names first, bank narrations last
     hi = items.length ? 0 : -1;
     const r = box.getBoundingClientRect(), below = window.innerHeight - r.bottom, up = below < 220 && r.top > below;
     Object.assign(menu.style, { left: r.left + 'px', width: Math.max(r.width, 260) + 'px', maxHeight: Math.min(320, (up ? r.top : below) - 12) + 'px', top: up ? '' : r.bottom + 2 + 'px', bottom: up ? window.innerHeight - r.top + 2 + 'px' : '' });
