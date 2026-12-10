@@ -217,7 +217,8 @@ module.exports = route({
              and not exists (select 1 from demands d where d.booking_id = b.id and d.stage_name = $2)`, [run.building_id, run.stage_name]);
         // approved after its due date would leave the buyer no time to pay: the demand is dated today instead
         const iso = (d) => String(d instanceof Date ? d.toISOString() : d).slice(0, 10);
-        if (iso(run.due_date) <= today()) {
+        // (not when the letters already went out by hand on the run's date: the buyers have had them since)
+        if (iso(run.due_date) <= today() && !b.lettersSent) {
           run.demand_date = today(); run.due_date = addDays(today(), require('../lib/demands').daysFor(run.stage_name, await daysToPay(t)));
           await t.q('update demand_runs set demand_date = $2, due_date = $3 where id = $1', [run.id, run.demand_date, run.due_date]);
         }
