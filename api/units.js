@@ -11,7 +11,7 @@ const MANUAL = ['available', 'blocked', 'held', 'refuge', 'rehab', 'society'];
 async function inventory(projectId) {
   const buildings = await db.q('select id, code, name, kind, floors from buildings where project_id = $1 order by code', [projectId]);
   const units = await db.q(
-    `select u.id, u.building_id, u.unit_no, u.floor, u.typology, u.carpet_sqft, u.carpet_sqm, u.status, u.hold_note, u.sheet_status, u.sample,
+    `select u.id, u.building_id, u.unit_no, u.floor, u.typology, u.carpet_sqft, u.carpet_sqm, u.status, u.hold_note, u.sheet_status, u.sample, u.locked,
             b.id as booking_id, b.status as booking_status, b.agreement_value,
             (select y.name from booking_applicants a join buyers y on y.id = a.buyer_id where a.booking_id = b.id order by a.seq limit 1) as buyer,
             bb.outstanding, bb.overdue
@@ -91,9 +91,10 @@ module.exports = route({
     }
     if (b.action === 'update') {
       const id = intOr(b.id);
-      const before = await db.one('select id, project_id, unit_no, typology, carpet_sqft, status, hold_note from units where id = $1', [id]);
+      const before = await db.one('select id, project_id, unit_no, typology, carpet_sqft, status, hold_note, locked from units where id = $1', [id]);
       if (!before) throw fail(404, 'Unit not found.');
       needProject(u, before.project_id);
+      if (before.locked && !require('../lib/auth').isOwner(u)) throw fail(403, `${before.unit_no} is locked by the Chairman. Only he can change it.`);
       const live = await db.one("select id from bookings where unit_id = $1 and status in ('pending', 'active')", [id]);
       let status = str(b.status, 20) || before.status;
       if (status !== before.status) {

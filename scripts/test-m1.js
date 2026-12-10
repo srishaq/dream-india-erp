@@ -213,6 +213,17 @@ const n = (v) => Number(v);
     assert.equal(r.booking.status, 'cancelled'); assert.ok(r.demands.every((d) => d.status === 'cancelled'));
     const u = await crm(`/api/units?project=${sig.id}`); assert.equal(u.units.find((x) => x.unit_no === 'A-1101').status, 'available');
   });
+  await step('A unit the Chairman locked cannot be changed or booked by anyone else', async () => {
+    const db = require('../lib/db');
+    await db.q("update units set locked = true, status = 'held', hold_note = 'Given free: never to be sold' where id = $1", [unitsA['A-1101'].id]);
+    const r = await admin('/api/units', { action: 'update', id: unitsA['A-1101'].id, status: 'available' });
+    assert.equal(r.status, 403); assert.match(r.error, /locked by the Chairman/);
+    const b = await crm('/api/bookings', { action: 'create', unitId: unitsA['A-1101'].id, bookingDate: '2026-10-20', agreementValue: '8000000', applicants: [{ name: 'X' }] });
+    assert.ok(b.status >= 400, JSON.stringify(b));
+    const u = await crm(`/api/units?project=${sig.id}`); const x = u.units.find((y) => y.unit_no === 'A-1101');
+    assert.equal(x.locked, true); assert.equal(x.status, 'held');
+    await db.q("update units set locked = false, status = 'available', hold_note = null where id = $1", [unitsA['A-1101'].id]);
+  });
   let bEmail, letterIds;
   await step('Demand letters: CRM prepares letters with the ledger figures; Accounts cannot', async () => {
     const r = await crm('/api/bookings', { action: 'create', unitId: unitsA['A-1102'].id, bookingDate: '2026-10-16', agreementValue: '7200000', applicants: [{ name: 'Email Buyer', email: 'real.buyer@example.com', address: 'Flat 1, Some Road, Mumbai' }] });

@@ -1349,8 +1349,9 @@
   }
   function unitDialog(u) {
     const dl = document.createElement('dialog');
-    const editable = can('inventory.edit');
-    dl.innerHTML = `<form method="dialog"><h2>Unit ${esc(u.unit_no)} <span class="pill grey">${esc(STATUS[u.status] || u.status)}</span></h2>
+    // a unit the Chairman locked (A-305, given free to Adani) can be changed only by him; the server enforces it too
+    const editable = can('inventory.edit') && (!u.locked || ['rafi', 'ishaq'].includes(String((me && me.username) || '').toLowerCase()));
+    dl.innerHTML = `<form method="dialog"><h2>Unit ${esc(u.unit_no)} <span class="pill grey">${esc(STATUS[u.status] || u.status)}</span>${u.locked ? ' <span class="pill grey">🔒 Locked by the Chairman</span>' : ''}</h2>
       <p class="muted">Floor ${u.floor ?? '—'} · ${esc(u.typology || 'typology not set')} · ${u.carpet_sqft ? toNum(u.carpet_sqft) + ' sq ft carpet' : 'area not set'}</p>
       ${u.booking_id ? `<div class="panel" style="margin:12px 0"><b>${esc(u.buyer || 'Buyer')}</b><br><span class="muted">Agreement value ${inr(u.agreement_value)} · Outstanding ${inr(u.outstanding)}${toNum(u.overdue) > 0 ? ` · <span class="bad-t">overdue ${inr(u.overdue)}</span>` : ''}</span></div>` : ''}
       ${u.hold_note ? `<p class="note">${esc(u.hold_note)}</p>` : ''}

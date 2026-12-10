@@ -133,11 +133,12 @@ module.exports = route({
       const brokerage = pct !== null ? Math.round(av * pct / 100) : b.brokerage === '' || b.brokerage == null ? null : toPaise(b.brokerage);
       if (brokerage !== null && !(brokerage >= 0)) throw fail(400, 'Brokerage looks wrong.');
       const id = await db.tx(async (t) => {
-        const cur = await t.one('select status, held_lead_id from units where id = $1 for update', [unit.id]);
+        const cur = await t.one('select status, held_lead_id, locked from units where id = $1 for update', [unit.id]);
         // a flat held by sales for this very customer (Pre-sales & Sales) can be booked for them
         const leadId = intOr(b.leadId) || null;
         const heldForLead = cur.status === 'held' && leadId && cur.held_lead_id === leadId;
         if (!['available', 'blocked'].includes(cur.status) && !heldForLead) throw fail(409, `Unit ${unit.unit_no} is not available (${cur.status}).`);
+        if (cur.locked) throw fail(409, `Unit ${unit.unit_no} is locked by the Chairman and cannot be booked.`);
         const firm = await require('../lib/cp').firmFor(t, { cpId: intOr(b.cpId), cpName: b.cpName, userId: u.id });
         const row = await t.one(
           `insert into bookings (unit_id, plan_id, booking_date, agreement_value, gst_rate, parking, funding, loan_bank, source, cp_name, brokerage, rm_name, created_by, cp_id, brokerage_pct)
@@ -422,7 +423,8 @@ module.exports = route({
       }
       let newId, moved = 0;
       await db.tx(async (t) => {
-        const cur = await t.one('select status from units where id = $1 for update', [to.id]);
+        const cur = await t.one('select status, locked from units where id = $1 for update', [to.id]);
+        if (cur.locked) throw fail(409, `Unit ${to.unit_no} is locked by the Chairman.`);
         if (!['available', 'blocked'].includes(cur.status)) throw fail(409, `Flat ${to.unit_no} is no longer free (${cur.status}).`);
         const old = await t.one('select * from bookings where id = $1', [bk.id]);
         const nb = await t.one(`insert into bookings (unit_id, plan_id, booking_date, agreement_value, gst_rate, parking, funding, loan_bank, source, cp_name, cp_id, brokerage_pct, brokerage, rm_name,
