@@ -5210,3 +5210,53 @@
 
   start();
 })();
+
+// ---------- pick lists (Rafi Sir, 10 Dec 2026: "Dixita is not getting drop down in cash flow head") ----------
+// The browser's own suggestion list shows nothing until you type, hides everything once the box has a value, and
+// barely works on iPad. Every box with a list now opens the whole list on a tap, filters as you type (any case,
+// spacing or punctuation, words in any order) and takes a tap or Enter.
+(() => {
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const key = (s) => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  let menu = null, box = null, items = [], hi = -1;
+  const close = () => { if (menu) menu.remove(); menu = null; box = null; hi = -1; };
+  const opts = (inp) => {
+    const id = inp.dataset.pickList || inp.getAttribute('list');
+    const dl = id && document.getElementById(id);
+    return dl ? [...dl.options].map((o) => ({ v: o.value, t: o.textContent && o.textContent !== o.value ? o.textContent : '' })) : [];
+  };
+  const draw = () => {
+    if (!box) return;
+    const all = opts(box), q = key(box.dataset.pickTyped || ''), words = q ? q.split(' ') : [];
+    const nq = q.replace(/ /g, '');
+    items = all.filter((o) => { const k = key(o.v + ' ' + o.t); return !words.length || words.every((w) => k.includes(w)) || k.replace(/ /g, '').includes(nq); }).slice(0, 300);
+    hi = items.length ? 0 : -1;
+    const r = box.getBoundingClientRect(), below = window.innerHeight - r.bottom, up = below < 220 && r.top > below;
+    Object.assign(menu.style, { left: r.left + 'px', width: Math.max(r.width, 260) + 'px', maxHeight: Math.min(320, (up ? r.top : below) - 12) + 'px', top: up ? '' : r.bottom + 2 + 'px', bottom: up ? window.innerHeight - r.top + 2 + 'px' : '' });
+    menu.innerHTML = items.length ? items.map((o, i) => `<div class="pk-i${i === hi ? ' on' : ''}" data-i="${i}">${esc(o.v)}${o.t ? ` <span class="muted small">${esc(o.t)}</span>` : ''}</div>`).join('') + (items.length === 300 ? '<div class="pk-n muted small">Type to narrow the list</div>' : '') : '<div class="pk-n muted small">Nothing on the list matches</div>';
+  };
+  const pick = (i) => { const o = items[i]; if (!o || !box) return; box.value = o.v; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true })); close(); };
+  const open = (inp) => {
+    if (inp.disabled || inp.readOnly) return;
+    if (inp.getAttribute('list')) { inp.dataset.pickList = inp.getAttribute('list'); inp.removeAttribute('list'); inp.setAttribute('autocomplete', 'off'); }
+    if (box === inp) return;
+    close(); box = inp; inp.dataset.pickTyped = '';
+    menu = document.createElement('div'); menu.className = 'pk-menu';
+    (inp.closest('dialog') || document.body).appendChild(menu);
+    menu.addEventListener('mousedown', (e) => { e.preventDefault(); const el = e.target.closest('.pk-i'); if (el) pick(+el.dataset.i); });
+    draw();
+  };
+  document.addEventListener('focusin', (e) => { const t = e.target; if (t instanceof HTMLInputElement && (t.getAttribute('list') || t.dataset.pickList)) open(t); else if (menu && !(menu.contains(t))) close(); });
+  document.addEventListener('click', (e) => { const t = e.target; if (t instanceof HTMLInputElement && t.dataset.pickList && t !== box) open(t); });
+  document.addEventListener('focusout', (e) => { if (e.target === box) setTimeout(() => { if (document.activeElement !== box) close(); }, 150); });
+  document.addEventListener('input', (e) => { if (e.target === box && e.isTrusted) { box.dataset.pickTyped = box.value; draw(); } });
+  document.addEventListener('keydown', (e) => {
+    if (!menu || e.target !== box) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(0, Math.min(items.length - 1, hi + (e.key === 'ArrowDown' ? 1 : -1))); menu.querySelectorAll('.pk-i').forEach((el, i) => el.classList.toggle('on', i === hi)); menu.querySelector('.pk-i.on')?.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter' && box.dataset.pickTyped && hi >= 0) { e.preventDefault(); pick(hi); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Tab') close();
+  }, true);
+  window.addEventListener('resize', close);
+  document.addEventListener('scroll', (e) => { if (menu && !menu.contains(e.target)) close(); }, true);
+})();

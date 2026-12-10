@@ -663,7 +663,7 @@ tr.clickable:hover td { background: var(--brand-tint); }
 .rp-h { font-size: 17px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #1D4ED8; margin: 22px 0 10px; padding-left: 10px; border-left: 4px solid #1D4ED8; }
 @media (prefers-color-scheme: dark) { .rp-h { color: #60A5FA; border-left-color: #60A5FA; } }
 .rp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
-.rp-card { display: block; background: var(--card, #fff); border: 1px solid var(--line, #e3e3ea); border-radius: 12px; padding: 12px 14px; text-decoration: none; color: inherit; }
+.rp-card { display: block; background: var(--panel); border: 1px solid var(--line, #e3e3ea); border-radius: 12px; padding: 12px 14px; text-decoration: none; color: inherit; }
 .rp-card:hover { border-color: var(--brand); background: var(--brand-tint); }
 .rp-card b { display: block; margin-bottom: 4px; }
 .rp-card span { font-size: 13px; color: var(--ink-3); }
@@ -699,3 +699,9 @@ td.tick input[type="checkbox"] { width: auto; margin: 0; }
 .kindpick .kcard input{grid-row:span 2;margin-top:3px;width:auto}
 .kindpick .kcard:has(input:checked){border-color:#140C59;background:rgba(20,12,89,.05)}
 .linkish{background:none;border:0;padding:0;color:#3b2fc9;text-decoration:underline;cursor:pointer;font-weight:normal}
+
+/* pick lists: the whole list on a tap, filtered as you type */
+.pk-menu { position: fixed; z-index: 10000; overflow-y: auto; background: var(--panel); color: inherit; border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 14px; }
+.pk-i { padding: 8px 10px; cursor: pointer; border-bottom: 1px solid rgba(0,0,0,.04); }
+.pk-i.on, .pk-i:hover { background: var(--brand-tint); }
+.pk-n { padding: 8px 10px; }
