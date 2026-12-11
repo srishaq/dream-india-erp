@@ -710,6 +710,40 @@
     $('#page').innerHTML = heroHtml('Department', 'Marketing', 'Everything that brings in leads, project by project. Leads then go to Pre-sales & Sales.') +
       `<div class="hm"><section class="hgroup"><h2>Pages</h2><div class="tiles five">${t.map(tile).join('') || '<p class="muted">Your login has no marketing pages.</p>'}</div></section></div>`;
   }
+  // Sameer (the approver) sees, on opening the ERP, everything waiting for his approval, and approves it right here
+  // (Rafi Sir, 11 Dec 2026): material requests from the site, and bills with the date to pay them on
+  async function waitingApprovals() {
+    const box = $('#waitAppr'); if (!box) return;
+    const P = await fetch('/api/me?purchase=1', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!P || !P.can || !P.can.approve || !(P.can.isApprover || me.role === 'admin')) return;
+    const all = Object.values(P.orders || {});
+    const reqs = all.filter((o) => o.status === 'pending_approval'), bills = all.filter((o) => o.status === 'bill_approval' && o.bill);
+    if (!reqs.length && !bills.length) { box.innerHTML = ''; return; }
+    const its = (o) => (o.items && o.items.length ? o.items.map((i) => `${i.spec} ${i.qty}`).join(', ') : `${o.spec || ''} ${o.qty || ''}`) + ' ' + (o.unit || '');
+    const row = (o, bill) => `<div class="panel" style="margin:0 0 8px;padding:12px 14px" data-wa="${esc(o.id)}">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+        <div><b>${esc(o.no)}</b> · ${esc(o.material || '')} ${esc(its(o))}${bill ? `<div><b>${inr(o.bill.amount)}</b> · ${esc(o.bill.vendor || '')}, bill ${esc(o.bill.billNo || '')}${o.bill.over ? ' <span class="pill bad">above the order rate</span>' : ''}</div>` : `<div class="small muted">${esc(o.building || '')} · ${esc(o.floor || '')}${o.element ? ' · ' + esc(o.element) : ''}${o.neededBy ? ' · needed by ' + fmtD(o.neededBy) : ''}${o.budgetAtRequest && o.budgetAtRequest.over ? ' · <span class="bad-t">over budget</span>' : ''}</div>`}</div>
+        <div class="actions" style="margin:0;align-items:center">${bill ? `<label class="small" style="margin:0">Pay on <input type="date" data-pay style="width:auto"></label>` : ''}
+          <button data-ok>${bill ? 'Approve for payment' : 'Approve'}</button><button class="ghost" data-no>${bill ? 'Send back' : 'Reject'}</button><a class="btn ghost" href="/purchase">Open</a></div></div>
+      <p class="small" data-msg style="margin:6px 0 0"></p></div>`;
+    box.innerHTML = `<section class="hgroup"><h2>Waiting for your approval (${reqs.length + bills.length})</h2>
+      ${reqs.length ? `<p class="small muted" style="margin:0 0 6px">Material requests from the site</p>${reqs.map((o) => row(o, false)).join('')}` : ''}
+      ${bills.length ? `<p class="small muted" style="margin:8px 0 6px">Bills to approve for payment</p>${bills.map((o) => row(o, true)).join('')}` : ''}</section>`;
+    box.onclick = async (e) => {
+      const b = e.target.closest('[data-ok],[data-no]'); if (!b) return;
+      const card = b.closest('[data-wa]'), id = card.dataset.wa, o = P.orders[id], bill = o.status === 'bill_approval', ok = b.hasAttribute('data-ok');
+      let note = '';
+      if (!ok) { note = prompt(bill ? 'Why does the bill go back?' : 'Why is it rejected?') || ''; if (!note.trim()) return; }
+      card.querySelectorAll('button').forEach((x) => (x.disabled = true));
+      const data = { note }; const pay = card.querySelector('[data-pay]'); if (pay && pay.value) data.payOn = pay.value;
+      try {
+        const r = await fetch('/api/me?purchase=1', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: bill ? (ok ? 'bill_ok' : 'bill_back') : (ok ? 'approve' : 'reject'), id, data }) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not save.');
+        card.querySelector('[data-msg]').innerHTML = `<span class="${ok ? 'good-t' : 'bad-t'}">${ok ? '✓ ' + (bill ? 'Approved for payment' + (data.payOn ? ', pay on ' + fmtD(data.payOn) : '') : 'Approved') : '✕ ' + (bill ? 'Sent back' : 'Rejected')}</span>`;
+        card.querySelector('.actions').remove();
+      } catch (x) { card.querySelector('[data-msg]').textContent = x.message; card.querySelectorAll('button').forEach((y) => (y.disabled = false)); }
+    };
+  }
   async function home() {
     const d = await api('/api/masters');
     const total = (u) => Object.values(u || {}).reduce((a, b) => a + b, 0);
@@ -734,10 +768,12 @@
     $('#page').innerHTML = heroHtml(now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }),
         `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${first ? ', ' + first : ''}`, 'Your projects and tools in one place. Tap a tile to open it.') + `
       <div class="hm">
+        <div id="waitAppr"></div>
         <section class="hgroup"><h2>Departments</h2><div class="tiles five">${mgmtTiles.map(tile).join('')}</div></section>
         <section class="hgroup"><h2>Projects</h2><div class="tiles five">${projTiles.map(tile).join('') || '<p class="muted">No projects yet.</p>'}</div></section>
         ${sample}
       </div>`;
+    waitingApprovals().catch(() => null);
     if ($('#loadSample')) $('#loadSample').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'Loading… (about 20 seconds)'; try { const r = await api('/api/sample', { action: 'load', projectId: proj }); toast(`Loaded ${r.units} units, ${r.bookings} bookings, ${r.demands} demands and ${r.receipts} receipts.`); home(); } catch (x) { e.target.disabled = false; e.target.textContent = 'Load sample data'; alert(x.message); } };
     if ($('#clearSample')) $('#clearSample').onclick = async (e) => { if (!confirm('Remove all sample units, bookings, demands and receipts for this project?')) return; e.target.disabled = true; try { await api('/api/sample', { action: 'clear', projectId: proj }); home(); } catch (x) { e.target.disabled = false; alert(x.message); } };
   }
