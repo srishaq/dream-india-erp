@@ -98,6 +98,20 @@ const n = (v) => Number(v);
     assert.equal((await acc('/api/bookings', { action: 'contacts', id: b1, people: [{ phone: '9820099999' }] })).status, 403);
     await db.q('update buyers set phone = $2, email = $3, aadhaar = $4, pan = $5, address = $6 where id = $1', [was.id, was.phone, was.email, was.aadhaar, was.pan, was.address]); // as it was, for the checks below
   });
+  await step('A login given buyer.name corrects a buyer name at once, with the old name in the audit log; others cannot', async () => {
+    const db = require('../lib/db'); const was = (await headcrm(`/api/bookings?id=${b1}`)).applicants[0].name;
+    assert.equal((await headcrm('/api/bookings', { action: 'names', id: b1, names: ['Somebody Else'], reason: 'test' })).status, 403);
+    await db.q("update users set extra_perms = array_append(coalesce(extra_perms, '{}'), 'buyer.name') where role = 'head_crm'");
+    assert.equal((await headcrm('/api/bookings', { action: 'names', id: b1, names: ['Somebody Else'] })).status, 400, 'a reason is needed');
+    assert.equal((await headcrm('/api/bookings', { action: 'names', id: b1, names: ['  '], reason: 'x' })).status, 400, 'no empty name');
+    const r = await headcrm('/api/bookings', { action: 'names', id: b1, names: ['Somebody   Else'], reason: 'Spelling as per PAN' });
+    assert.equal(r.status, 200, r.error); assert.equal(r.changed, 1); assert.equal(r.applicants[0].name, 'Somebody Else');
+    const a = await db.one("select * from audit_log where entity = 'buyer' order by id desc limit 1");
+    assert.match(JSON.stringify(a), new RegExp(was.split(' ')[0]));
+    assert.ok((await db.q("select 1 from change_requests where kind = 'buyer-name' and status = 'pending'").catch(() => [])).length === 0, 'no approval request');
+    await headcrm('/api/bookings', { action: 'names', id: b1, names: [was], reason: 'back' });
+    await db.q("update users set extra_perms = array_remove(extra_perms, 'buyer.name') where role = 'head_crm'");
+  });
   await step('Head CRM changes the agreement value: it waits for Mubeen, who is emailed, and is made once approved', async () => {
     const C = require('../lib/changes'), db = require('../lib/db');
     assert.deepEqual(C.NOTIFY['booking-av'], ['mubeen']);

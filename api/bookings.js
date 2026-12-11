@@ -269,6 +269,29 @@ module.exports = route({
       });
       return res.json({ ok: true, changed: plan.length, ...(await detail(u, bk.id)) });
     }
+    // A login with buyer.name (Tejaswini, Head CRM, 11 Dec 2026) corrects the buyers' names at once, with a reason; the audit log keeps the old name.
+    if (b.action === 'names') {
+      need('buyer.name');
+      if (!['active', 'pending'].includes(bk.status)) throw fail(409, 'Only an active or pending booking can be changed.');
+      const reason = str(b.reason, 300); if (!reason) throw fail(400, 'Give the reason for the change.');
+      const ex = await db.q('select ap.seq, y.id, y.name from booking_applicants ap join buyers y on y.id = ap.buyer_id where ap.booking_id = $1 order by ap.seq', [bk.id]);
+      const names = Array.isArray(b.names) ? b.names : [];
+      const plan = [];
+      ex.forEach((e, i) => {
+        if (!(i in names)) return;
+        const v = str(names[i], 120).replace(/\s+/g, ' ').trim();
+        if (!v) throw fail(400, `Applicant ${i + 1}: the name cannot be empty.`);
+        if (v !== String(e.name || '').trim()) plan.push({ e, v });
+      });
+      if (!plan.length) throw fail(400, 'Nothing was changed.');
+      await db.tx(async (t) => {
+        for (const { e, v } of plan) {
+          await t.q('update buyers set name = $2 where id = $1', [e.id, v]);
+          await audit.record(t.q, { user: u, action: 'edit', entity: 'buyer', entityId: e.id, projectId: bk.project_id, before: { name: e.name }, after: { name: v }, note: `Name on ${bk.unit_no || 'booking ' + bk.id}: ${reason}` });
+        }
+      });
+      return res.json({ ok: true, changed: plan.length, ...(await detail(u, bk.id)) });
+    }
     if (b.action === 'edit') {
       need('booking.approve');
       if (!['active', 'pending'].includes(bk.status)) throw fail(409, 'Only an active or pending booking can be edited.');
@@ -313,7 +336,7 @@ module.exports = route({
           asked.push(r.id);
           for (const c of ['agreement_value', ...(!('brokerage' in b) && !('brokeragePct' in b) ? ['brokerage'] : [])]) { const i = changed.indexOf(c); if (i >= 0) changed.splice(i, 1); }
         }
-        if (people) {
+        if (people && !has(u, 'buyer.name')) { // a login given buyer.name (Tejaswini, 11 Dec 2026) corrects names straight away; the audit log keeps the old name
           const ex = await db.q('select ap.seq, y.id, y.name from booking_applicants ap join buyers y on y.id = ap.buyer_id where ap.booking_id = $1 order by ap.seq', [bk.id]);
           const names = [];
           people.forEach((v, i) => { const e = ex[i]; if (e && String(v.name || '').trim() && String(v.name).trim() !== String(e.name || '').trim()) { names.push({ buyer_id: e.id, from: e.name, name: String(v.name).trim() }); v.name = e.name; } });

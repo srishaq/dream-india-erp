@@ -1662,6 +1662,7 @@
             <tr><th>Possession</th><td>${fmtD(b.possession_date)}</td></tr><tr><th>Follow-up tag</th><td>${esc(b.crm_status || '—')}</td></tr></table></div>
           <div class="panel"><h2>Buyers</h2>${d.applicants.map((a) => `<p><b>${esc(a.name)}</b><br><span class="muted">PAN ${esc(a.pan || '—')} · Aadhaar ${esc(a.aadhaar || '—')}<br>${esc(a.phone || '')} ${esc(a.email || '')}<br>${esc(a.address || '')}</span></p>`).join('')}
             ${can('buyer.kyc') && ['active', 'pending'].includes(b.status) ? '<button class="ghost small" id="editContacts">Edit mobile, email, Aadhaar, PAN</button>' : ''}
+            ${can('buyer.name') && ['active', 'pending'].includes(b.status) ? ' <button class="ghost small" id="editNames">Edit name</button>' : ''}
             ${can('booking.approve') ? '' : '<p class="small muted">A change of name or applicant goes to Head CRM (Edit booking).</p>'}</div>
         </div>
       </section>
@@ -1843,6 +1844,15 @@
         toast('Buyer details saved.'); reload()();
       });
     };
+    // Correct a buyer's name straight away (Rafi Sir, 11 Dec 2026: Tejaswini); the old name stays in the history
+    if ($('#editNames')) $('#editNames').onclick = () => dialog(`<h2>Buyer name · ${esc(d.unit.unit_no)}</h2>
+        <p class="muted small">Correct the spelling or the full name. The change is made at once and the old name is kept in the history.</p>
+        ${d.applicants.map((a, i) => `<label>Applicant ${i + 1}</label><input name="n${i}" value="${esc(a.name || '')}" required maxlength="120">`).join('')}
+        <label>Reason</label><input name="reason" required maxlength="300" placeholder="e.g. spelling as per PAN card">`,
+      async (x) => {
+        const r = await api('/api/bookings', { action: 'names', id: b.id, names: d.applicants.map((a, i) => x['n' + i]), reason: x.reason });
+        toast(`Name${r.changed === 1 ? '' : 's'} updated.`); reload()();
+      });
     if ($('#editContacts')) $('#editContacts').onclick = editContacts;
     if ($('#editContacts2')) $('#editContacts2').onclick = editContacts;
     document.querySelectorAll('.addMob').forEach((x) => (x.onclick = editContacts));
