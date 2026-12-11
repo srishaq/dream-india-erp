@@ -1,5 +1,5 @@
 ;; ===========================================================================================================
-;;  Dream India ERP link for TallyPrime  (Sync with ERP)
+;;  Dream India ERP link for TallyPrime  (Sync with ERP)  version 1.1 (11 Dec 2026)
 ;;  Company: __COMPANY__        Made in the ERP on __MADE__
 ;;
 ;;  From the start date set on the ERP's Tally link page, the accounts team works in the ERP and Tally receives.
@@ -17,15 +17,13 @@
 ;; ===========================================================================================================
 
 [#Menu: Gateway of Tally]
-	Add	: Item		: At End : Blank
-	Add	: Key Item	: At End : "Sync with ERP" : Y : Call : DIERP Sync
+	Add	: Item		: At End : "Sync with ERP" : Call : DIERP Sync
 
 [System: Formula]
 	DIERP Base		: "__BASE__/api/tally?key=__KEY__"
 	DIERP Feed URL		: @@DIERPBase + "&what=feed"
 	DIERP Ack URL		: @@DIERPBase + "&what=ack"
 	DIERP Post URL		: @@DIERPBase + "&what=daybook&from=" + $$String:##DIERPFrom + "&to=" + $$String:##DIERPTo
-	DIERP Live		: NOT $IsCancelled AND NOT $IsOptional
 
 [Variable: DIERP From]
 	Type	: Date
@@ -38,15 +36,13 @@
 [Variable: DIERP Failed]
 	Type	: Number
 
-[System: Variable]
-	DIERP From	: $$MachineDate
-	DIERP To	: $$MachineDate
-	DIERP Done	: ""
-	DIERP Made	: 0
-	DIERP Failed	: 0
-
 ;; ---------- the button ----------
 [Function: DIERP Sync]
+	Variable  : DIERP From
+	Variable  : DIERP To
+	Variable  : DIERP Done
+	Variable  : DIERP Made
+	Variable  : DIERP Failed
 	01 : SET : DIERP To : $$MachineDate
 	02 : SET : DIERP From : $$Date:"__FROM__"
 	03 : SET : DIERP Done : ""
@@ -121,7 +117,7 @@
 	40 : END IF
 	41 : RETURN
 
-;; ---------- what the ERP sends: <ENVELOPE><VOUCHER><ID/><VTYPE/><VDATE/><BANK/><LEDGER/><AMT/><NARR/><CANCEL/></VOUCHER>…</ENVELOPE> ----------
+;; ---------- what the ERP sends: <ENVELOPE><VOUCHER><ID/><VTYPE/><VDATE/><BANK/><LEDGER/><AMT/><NARR/><CANCEL/></VOUCHER>...</ENVELOPE> ----------
 [Collection: DIERP Feed]
 	Data Source	: HTTP XML : @@DIERPFeedURL
 	XML Object Path	: VOUCHER : 1 : ENVELOPE
@@ -131,6 +127,7 @@
 	Type	: Voucher
 	Fetch	: Date, VoucherTypeName, VoucherNumber, Narration, IsCancelled, IsOptional, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount
 	Filter	: DIERP Live
+	Formula	: DIERP Live : NOT $IsCancelled AND NOT $IsOptional
 
 [Report: DIERP DayBook]
 	Form	: DIERP DayBook
@@ -186,7 +183,7 @@
 	Set as	: if $$IsDebit:$Amount then "Yes" else "No"
 	XML Tag	: "DR"
 
-;; ---------- what was made: <ENVELOPE><DONE>ID:ok;ID:error:reason;…</DONE></ENVELOPE> ----------
+;; ---------- what was made: <ENVELOPE><DONE>ID:ok;ID:error:reason;...</DONE></ENVELOPE> ----------
 [Report: DIERP Ack]
 	Form	: DIERP Ack
 [Form: DIERP Ack]
