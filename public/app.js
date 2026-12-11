@@ -2477,17 +2477,24 @@
         ${p.letters.map((l) => `<label class="check"><input type="checkbox" name="att_l_${l.id}"> ${esc(l.letter_type)} of ${fmtD(l.letter_date)} · Rs. ${esc(String(l.total || ''))}, due ${fmtD(l.due_date)}</label>`).join('')}
         ${p.receipts.length ? `<label class="check" style="font-weight:600"><input type="checkbox" id="attAllR"> All payment receipts (${p.receipts.length})</label>` : ''}
         ${p.receipts.map((r) => `<label class="check"><input type="checkbox" name="att_r_${r.id}"> Receipt ${esc(r.receipt_no || '(number given on sending)')} · ${fmtD(r.received_on)} · ${inr(r.amount)}${r.instrument_no ? ' · ' + esc(r.instrument_no) : ''}</label>`).join('')}</div>` : ''}
+      <label>Attach from your computer</label><input type="file" id="emFiles" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip">
+      <p class="small muted" id="emFilesInfo">Up to 5 files, 3 MB in all.</p>
       <label>Next follow-up</label><input type="date" name="nextDate" min="${todayIso()}" value="${plus(3)}">`,
     async (x) => {
+      const picked = [...(($('#emFiles', dl) || {}).files || [])];
+      if (picked.length > 5) throw new Error('Attach up to 5 files from your computer.');
+      if (picked.reduce((a, f) => a + f.size, 0) > 3 * 1024 * 1024) throw new Error('The files from your computer come to more than 3 MB. Choose smaller files, or send them in two emails.');
+      const files = await Promise.all(picked.map((f) => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok({ name: f.name, type: f.type, data: String(rd.result).split(',')[1] || '' }); rd.onerror = () => no(new Error(`Could not read ${f.name}.`)); rd.readAsDataURL(f); })));
       const letterIds = (p.letters || []).filter((l) => x['att_l_' + l.id] === 'on').map((l) => l.id), receiptIds = (p.receipts || []).filter((r) => x['att_r_' + r.id] === 'on').map((r) => r.id);
       const salutations = Object.fromEntries(p.people.map((y) => [y.id, x['sal_' + y.id] === '-' ? '' : x['sal_' + y.id]]));
-      const r = await api('/api/followups', { action: 'email', bookingId, template: x.template, subject: x.subject, body: x.body, nextDate: x.nextDate, salutations, replyTo: reply ? reply.id : undefined, letterIds, receiptIds });
-      toast(r.attached ? `${r.test ? 'Test email' : 'Email'} sent with ${r.attached} PDF${r.attached > 1 ? 's' : ''}; a copy is in the buyer's record.` : r.test ? `Test email sent to ${r.to.join(', ')}.` : 'Email sent; a copy is in the buyer\'s record.'); after();
+      const r = await api('/api/followups', { action: 'email', bookingId, template: x.template, subject: x.subject, body: x.body, nextDate: x.nextDate, salutations, replyTo: reply ? reply.id : undefined, letterIds, receiptIds, files });
+      toast(r.attached ? `${r.test ? 'Test email' : 'Email'} sent with ${r.attached} attachment${r.attached > 1 ? 's' : ''}; a copy is in the buyer's record.` : r.test ? `Test email sent to ${r.to.join(', ')}.` : 'Email sent; a copy is in the buyer\'s record.'); after();
     });
     $('[value=save]', dl).textContent = 'Send email';
     const greet = () => { const names = p.people.map((y) => { const v = dl.querySelector(`[name=sal_${y.id}]`).value; return `${v && v !== '-' ? v + ' ' : ''}${y.name}`; });
       $('#emGreet', dl).textContent = `Dear ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0] || 'Sir / Madam'},`; };
     dl.querySelectorAll('[name^=sal_]').forEach((x) => (x.onchange = greet)); greet();
+    $('#emFiles', dl).onchange = (e) => { const fs = [...e.target.files], mb = fs.reduce((a, f) => a + f.size, 0) / 1048576; $('#emFilesInfo', dl).textContent = fs.length ? `${fs.length} file${fs.length > 1 ? 's' : ''}, ${mb.toFixed(1)} MB${mb > 3 || fs.length > 5 ? ' (too much: up to 5 files, 3 MB in all)' : ''}` : 'Up to 5 files, 3 MB in all.'; };
     if ($('#attAllR', dl)) $('#attAllR', dl).onchange = (e) => dl.querySelectorAll('[name^=att_r_]').forEach((c) => (c.checked = e.target.checked));
     dl.querySelector('[name=template]').onchange = (e) => { const t = T.find((z) => z.key === e.target.value); dl.querySelector('[name=subject]').value = reply ? subj0 : t.subject; dl.querySelector('[name=body]').value = t.body; };
   }

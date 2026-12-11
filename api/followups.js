@@ -44,6 +44,25 @@ async function attachFiles(u, bookingId, letterIds, receiptIds) {
   }
   return out;
 }
+// Files chosen from the user's own computer (Rafi Sir, 11 Dec 2026): base64 in the request, up to 5 files and 3 MB in all
+// (a request to Vercel is capped at 4.5 MB once in base64). No programs or scripts.
+const MAX_UP = 3 * 1024 * 1024;
+const BLOCK = /\.(exe|bat|cmd|com|msi|scr|js|vbs|ps1|sh|jar|apk|dll|html?)$/i;
+function uploadedFiles(files) {
+  const list = (Array.isArray(files) ? files : []).slice(0, 6);
+  if (list.length > 5) throw fail(400, 'Attach up to 5 files from your computer.');
+  let total = 0; const out = [];
+  for (const f of list) {
+    const name = str(f && f.name, 120).replace(/[\\/:*?"<>|]+/g, '_').trim() || 'attachment';
+    if (BLOCK.test(name)) throw fail(400, `${name}: this kind of file cannot be emailed.`);
+    const buf = Buffer.from(String((f && f.data) || '').replace(/^data:[^,]*,/, ''), 'base64');
+    if (!buf.length) throw fail(400, `${name} is empty.`);
+    total += buf.length;
+    if (total > MAX_UP) throw fail(400, 'The files from your computer come to more than 3 MB. Send smaller files, or split them over two emails.');
+    out.push({ filename: name, type: str(f.type, 100) || 'application/octet-stream', content: buf });
+  }
+  return out;
+}
 
 async function sendEmail(u, b, res) {
   const bm = require('../lib/buyer-mail');
@@ -71,7 +90,8 @@ async function sendEmail(u, b, res) {
   const set = (await db.one("select value from settings where key = 'letters'"))?.value || {};
   if (!live()) { to = emails(set.testEmail).slice(0, 1); if (!to.length) throw fail(409, 'This is the test version: set a test email address in Letter settings (Demand letters page). Emails go only there until the ERP is live.'); }
   else { if (!to.length) throw fail(400, `${bk.unit_no}: no email address on this booking. Add it on the booking first.`); cc = emails(set.cc); }
-  const attachments = await attachFiles(u, bk.id, b.letterIds, b.receiptIds);
+  const ownFiles = uploadedFiles(b.files);
+  const attachments = [...(await attachFiles(u, bk.id, b.letterIds, b.receiptIds)), ...ownFiles];
   const html = message.split(/\n{2,}/).map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join('');
   const conn = await mailer.connect();
   const ref = b.replyTo ? await db.one("select message_id from communications where id = $1 and booking_id = $2 and channel = 'email'", [intOr(b.replyTo), bk.id]) : null;

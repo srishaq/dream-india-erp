@@ -111,6 +111,12 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(em.ok, true, em.error); assert.equal(em.attached, pv.receipts.length + pv.letters.length);
     assert.equal(sent.length, n0 + 1);
     assert.equal((sent[sent.length - 1].match(/application\/pdf/g) || []).length, em.attached);
+    // and files from the user's own computer (11 Dec 2026): up to 5, 3 MB in all, no programs
+    const own = { name: 'Site photo.jpg', type: 'image/jpeg', data: Buffer.from('fake-jpeg-bytes').toString('base64') };
+    const em2 = await crm('/api/followups', { action: 'email', bookingId: old.booking_id, template: pv.templates[0].key, subject: 'Photo', body: 'Attached.', files: [own] });
+    assert.equal(em2.ok, true, em2.error); assert.equal(em2.attached, 1); assert.match(sent[sent.length - 1], /Site_photo\.jpg/); assert.match(sent[sent.length - 1], /image\/jpeg/);
+    assert.equal((await crm('/api/followups', { action: 'email', bookingId: old.booking_id, subject: 'x', body: 'x', files: [{ name: 'run.exe', data: 'AAAA' }] })).status, 400);
+    assert.equal((await crm('/api/followups', { action: 'email', bookingId: old.booking_id, subject: 'x', body: 'x', files: [{ name: 'big.pdf', data: Buffer.alloc(3.2 * 1024 * 1024).toString('base64') }] })).status, 400);
   });
   await step('SDR challans: a second one for the same flat is refused; Head Accounts can add it with a reason; one GRN once', async () => {
     const add = (c, x) => c('/api/sdr', { action: 'add', projectId: sig.id, unit: b1.unit_no, kind: 'stamp_duty', amount: 594000, grn: 'MH0001', challanDate: day(-2), ...x });
