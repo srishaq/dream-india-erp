@@ -183,6 +183,12 @@ const n = (v) => Number(v);
     assert.equal((await headacc('/api/receipts', { action: 'approve', id: rc })).ok, true);
     l = await crm(`/api/ledger?project=${sig.id}`); const row = l.rows.find((r) => r.booking_id === b1);
     assert.equal(n(row.outstanding), 0); assert.equal(n(row.gst_outstanding), 0); assert.equal(n(row.overdue), 0);
+    // a receipt on the wrong flat can be moved by Head Accounts, with a reason (11 Dec 2026)
+    const unitNow = (await db.one('select u.unit_no from bookings b join units u on u.id = b.unit_id where b.id = $1', [b1])).unit_no;
+    assert.equal((await acc('/api/receipts', { action: 'move', id: rc, unit: 'Z-9999', reason: 'x' })).status, 403);
+    assert.equal((await headacc('/api/receipts', { action: 'move', id: rc, unit: 'Z-9999' })).status, 400);
+    assert.equal((await headacc('/api/receipts', { action: 'move', id: rc, unit: 'Z-9999', reason: 'x' })).status, 404);
+    assert.equal((await headacc('/api/receipts', { action: 'move', id: rc, unit: unitNow, reason: 'x' })).status, 400);
   });
   await step('Statement of account runs demand by demand to a zero balance', async () => {
     const s = await crm(`/api/ledger?booking=${b1}`);

@@ -359,6 +359,24 @@ module.exports = route({
     }
     need('receipt.approve');
 
+    // A receipt entered on the wrong flat moved to the right one (Rafi Sir, 11 Dec 2026): same receipt, number and split,
+    // only the flat changes; the old and new flat are in the audit log. Not for a jodi payment (one payment across flats).
+    if (b.action === 'move') {
+      if (r.joint_key) throw fail(409, 'This is a jodi payment across flats; it cannot be moved on its own.');
+      const reason = str(b.reason, 300); if (!reason) throw fail(400, 'Give the reason.');
+      const unit = str(b.unit, 20).toUpperCase().replace(/\s+/g, '');
+      const to = await db.one(`select b.id, b.status, u.unit_no from bookings b join units u on u.id = b.unit_id
+         where u.project_id = $1 and upper(replace(u.unit_no, ' ', '')) = $2 and b.status in ('active', 'pending') and not b.sample order by b.id desc limit 1`, [r.project_id, unit]);
+      if (!to) throw fail(404, `No active booking on ${unit || 'that flat'} in this project.`);
+      if (to.id === r.booking_id) throw fail(400, 'The receipt is already on that flat.');
+      const from = await db.one('select u.unit_no from bookings b join units u on u.id = b.unit_id where b.id = $1', [r.booking_id]);
+      await db.tx(async (t) => {
+        await t.q('update receipts set booking_id = $2 where id = $1', [r.id, to.id]);
+        await t.q('update team_messages set booking_id = $2 where receipt_id = $1', [r.id, to.id]);
+        await audit.record(t.q, { user: u, action: 'move', entity: 'receipt', entityId: r.id, projectId: r.project_id, before: { unit: from && from.unit_no, booking: r.booking_id }, after: { unit: to.unit_no, booking: to.id }, note: reason });
+      });
+      return res.json({ ok: true, from: from && from.unit_no, to: to.unit_no });
+    }
     if (b.action === 'approve' || b.action === 'reject') {
       if (r.status !== 'pending') throw fail(409, 'This receipt is not waiting for approval.');
       notOwn(u, r.created_by);
