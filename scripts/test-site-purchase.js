@@ -76,13 +76,13 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal(r.status, 200, r.error); pr1 = r.doc; assert.equal(pr1.status, 'pending_approval'); assert.equal(pr1.budgetRate, undefined);
   });
 
-  await step('Management is emailed straight away with a one-tap link (test version: the test address only)', async () => {
+  await step('Management is emailed straight away that an order waits, with a link to the ERP only (test version: the test address only)', async () => {
     const o = await kv.hget('po:orders', pr1.id);
     assert.ok(o.notifiedAt); assert.equal(o.notified.email, true);
     const mail = mails.find((x) => x.body.includes(pr1.no));
     assert.deepEqual(mail.to, ['test@test.local']);
     const decoded = (mail.body.match(/(?:^|\r\n\r\n)((?:[A-Za-z0-9+/=]{20,}\r\n)+)/g) || []).map((b) => Buffer.from(b.replace(/\s+/g, ''), 'base64').toString('utf8')).join('\n') + mail.body;
-    assert.match(decoded, /\/approve\?t=/);
+    assert.match(decoded, /pending order for your approval/); assert.match(decoded, /#\/home/); assert.doesNotMatch(decoded, /\/approve\?t=/);
   });
 
   await step('The link shows the request, refuses a rejection without a reason, approves in one tap, and cannot be reused or forged', async () => {
@@ -103,7 +103,7 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
   });
 
   let pr2;
-  await step('Sameer can also approve by replying on WhatsApp; a message from anyone else is a normal message', async () => {
+  await step('Sameer replying on WhatsApp approves nothing: he is pointed to the ERP and approves there (11 Dec 2026)', async () => {
     const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
     pr2 = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M40', qty: 30 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
     const W = require('../lib/whatsapp');
@@ -111,9 +111,11 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     wa.length = 0;
     await msg('919800000002', `approve ${pr2.no}`, 'w1');
     let o = await kv.hget('po:orders', pr2.id);
-    assert.equal(o.status, 'requested'); assert.match(o.history.at(-1).did, /WhatsApp/);
+    assert.equal(o.status, 'pending_approval');
     const reply = wa.find((x) => x.url.includes('agent-reply'));
-    assert.ok(reply && /approved/.test(reply.body.reply.message) && reply.body.to === '+919800000002');
+    assert.ok(reply && /in the ERP/.test(reply.body.reply.message) && reply.body.to === '+919800000002');
+    assert.equal((await P(sameer, { op: 'approve', id: pr2.id, data: {} })).status, 200);
+    o = await kv.hget('po:orders', pr2.id); assert.equal(o.status, 'requested');
     await msg('919800000077', `approve ${pr2.no}`, 'w2'); // not an approver: stays a normal incoming message
     const db = require('../lib/db');
     assert.ok(await db.one("select 1 as x from communications where provider_id = 'w2'"));
@@ -289,27 +291,14 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'X', note: 'x' } })).status, 409);
   });
 
-  await step('Sameer replies just "Approved" on WhatsApp: the last request or bill sent to him is approved (11 Dec 2026)', async () => {
+  await step('Sameer is only told an order or payment waits; a WhatsApp reply approves nothing and points him to the ERP (11 Dec 2026)', async () => {
     const SA = require('../lib/staff-alerts'), kv = require('../lib/portal/kv');
     const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
     const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M50', qty: 3 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
-    await kv.hset('wa:lastApproval', '9800000002', { id: pr.id, no: pr.no, at: new Date().toISOString() });
-    assert.equal(await SA.handleReply('919800000009', 'Approved'), null, 'not from another mobile with nothing sent to it');
     const r = await SA.handleReply('919800000002', 'Approved');
-    assert.ok(r && r.handled, JSON.stringify(r));
-    assert.equal((await kv.hget('po:orders', pr.id)).status, 'requested');
-    // a bill: "Approved 15/12" sets the day to pay
-    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-    await P(buyer1, { op: 'order', id: pr.id, data: { qty: 3, rate: 6000, vendor: 'Plant W' } });
-    await P(siteeng, { op: 'receive', id: pr.id, data: { qty: 3, challan: 'W-1', date: today } });
-    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'W-9', billAmount: 18000, billDate: today } });
-    await kv.hset('wa:lastApproval', '9800000002', { id: pr.id, no: pr.no, at: new Date().toISOString() });
-    await SA.handleReply('919800000002', 'Approved 15/12');
-    const o = await kv.hget('po:orders', pr.id);
-    assert.equal(o.status, 'accounts_ok'); assert.match(o.accounts.payOn, /-12-15$/);
-    // the test message
-    await kv.hset('wa:lastApproval', '9800000002', { test: true, no: 'TEST', at: new Date().toISOString() });
-    assert.match((await SA.handleReply('919800000002', 'Approved')).reply, /Test received/);
+    if (r) assert.match(r.reply, /in the ERP/);
+    assert.equal((await kv.hget('po:orders', pr.id)).status, 'pending_approval', 'not approved by the reply');
+    await P(sameer, { op: 'reject', id: pr.id, data: { reason: 'test' } });
   });
 
   await step('The bill: ordered without a bill, the site signs it, Purchase checks it, Accounts enter it, Management approves it, then it can be paid', async () => {
@@ -389,7 +378,7 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     const g = await P(siteeng), line = g.budget.lines.find((l) => l.steel > 0).key;
     await P(siteeng, { op: 'request', data: { material: 'Steel', items: [{ spec: '8 mm', qty: 2 }], line, wing: g.wings[line.split('|')[0]][0] } });
     const t = wa.find((x) => x.body && x.body.template_id === 'appr_cd');
-    assert.ok(t); assert.equal(t.body.sample.bodyvar.length, 6); assert.match(t.body.sample.bodyvar[5], /\/approve\?t=/);
+    assert.ok(t); assert.equal(t.body.sample.bodyvar.length, 6); assert.match(t.body.sample.bodyvar[5], /#\/home$/); assert.match(t.body.sample.bodyvar[1], /waiting for your approval/);
   });
 
   await step('Contractor per sq ft: steel and cement checked against norms, recovered at our cost; final measurement settles and releases retention', async () => {
