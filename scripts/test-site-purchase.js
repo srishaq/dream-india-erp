@@ -270,6 +270,20 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.notEqual((await P(buyer1, { op: 'cancel', id: a.id, data: { reason: 'Not required' } })).status, 200);
   });
 
+  await step('The site corrects a receipt (wrong challan) until Purchase checks the bill', async () => {
+    const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
+    const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M40', qty: 6 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
+    await P(sameer, { op: 'approve', id: pr.id, data: {} }); await P(buyer1, { op: 'order', id: pr.id, data: { qty: 6, rate: 6000, vendor: 'Plant A' } });
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    await P(siteeng, { op: 'receive', id: pr.id, data: { qty: 6, challan: 'WRONG-1', date: today } });
+    assert.equal((await P(buyer1, { op: 'receipt_edit', id: pr.id, data: { challan: 'A-77' } })).status, 403);
+    assert.match((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'A-77' } })).error, /what was wrong/);
+    const e = await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'A-77, A-78', qty: '6.5', note: 'Typed another order\'s challan' } });
+    assert.equal(e.status, 200, e.error); assert.deepEqual([e.doc.receipt.challan, e.doc.receipt.qty, e.doc.receipt.edited.was.includes('WRONG-1')], ['A-77, A-78', 6.5, true]);
+    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'A-1', billAmount: 39000 } });
+    assert.equal((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'X', note: 'x' } })).status, 409);
+  });
+
   await step('The bill: ordered without a bill, the site signs it, Purchase checks it, Accounts enter it, Management approves it, then it can be paid', async () => {
     const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
     const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M20', qty: 10 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;

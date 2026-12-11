@@ -411,6 +411,12 @@ function showOrder(id, okMsg) {
   ${o.status === 'received' && D.can.accounts || o.status === 'pending_approval' && D.can.approve ? '' : itemTable(o)}
   ${actionBox(o)}
   <div><h4 style="margin:0 0 8px;font-size:15px">History</h4><ol class="tl">${(o.history || []).map((h) => `<li><time>${when(h.at)}</time><span><b>${esc(h.did)}</b> · ${who(h.by)}${h.note ? `<br><span class="note">${esc(h.note)}</span>` : ''}</span></li>`).join('')}</ol></div>
+  ${o.status === 'received' && D.can.receive && o.receipt ? `<details class="box" style="margin-top:8px"><summary style="cursor:pointer"><b>Correct what was received</b> <span class="note">(wrong challan number, quantity or date)</span></summary>
+    <div class="form" id="rcE"><label class="field wide">Delivery challan no(s).<input data-r="challan" value="${esc(o.receipt.challan || '')}" autocomplete="off"></label>
+    ${multi(o) ? '' : `<label class="field">Quantity received, ${esc(o.unit)}<input data-r="qty" inputmode="decimal" value="${esc(String(o.receipt.qty))}"></label>`}
+    <label class="field">Date received<input data-r="date" type="date" value="${esc(o.receipt.date || '')}"></label>
+    <label class="field wide">What was wrong<input data-r="note" placeholder="e.g. typed the challan numbers of another order" autocomplete="off"></label></div>
+    <div class="acts"><button type="button" class="btn go" id="rcGo">Save the correction</button></div></details>` : ''}
   ${canCancelOrder ? `<details class="box" style="margin-top:8px"><summary style="cursor:pointer"><b>Cancel this order</b></summary>
     <div class="form"><label class="field">Reason<select id="cxR"><option value="">Choose…</option>${['Not required', 'Vendor delay', 'Found a cheaper price', 'No supply', 'Other'].map((x) => `<option>${x}</option>`).join('')}</select></label>
     <label class="field wide">Note<input id="cxN" placeholder="Optional (needed for Other)" autocomplete="off"></label></div>
@@ -480,6 +486,10 @@ function showOrder(id, okMsg) {
     bl.addEventListener('click', (e) => { const b = e.target.closest('[data-rmbill]'); if (b && $$('#sheet [data-bill]').length > 1) { b.closest('[data-bill]').remove(); sumUp(); } });
     bl.addEventListener('input', sumUp); if ($('#pend')) $('#pend').addEventListener('input', sumUp); sumUp();
   }
+  if ($('#rcGo')) $('#rcGo').addEventListener('click', () => {
+    const data = {}; $$('#rcE [data-r]').forEach((el) => (data[el.dataset.r] = el.value.trim()));
+    act({ op: 'receipt_edit', id: o.id, data }, 'Receipt corrected.');
+  });
   if ($('#cxGo')) $('#cxGo').addEventListener('click', () => {
     const reason = $('#cxR').value; if (!reason) { $('#cxR').focus(); return; }
     if (!confirm(`Cancel ${o.no}${o.order ? ` (${o.order.vendor}, ${o.order.qty} ${o.unit})` : ''}? Reason: ${reason}`)) return;
