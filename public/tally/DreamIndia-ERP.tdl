@@ -9,7 +9,6 @@
 ;;    2. fetches the ERP's bank receipts and payments from the start date that Tally does not have yet and makes them
 ;;       vouchers here (a ledger Tally does not have goes to "ERP Suspense": create it once under Suspense A/c).
 ;;       Each voucher's number is the ERP's entry ID;
-;;       and the vendor bills entered in the ERP as Purchase vouchers (expense, GST, round off, TDS, vendor);
 ;;    3. tells the ERP which vouchers were made, so none is sent twice.
 ;;
 ;;  Load it once: F1 (Help) > TDL & Add-On > F4 Manage Local TDLs > Load TDL files on startup: Yes >
@@ -23,7 +22,7 @@
 
 [System: Formula]
 	DIERP Base		: "__BASE__/api/tally?key=__KEY__"
-	DIERP Feed URL		: @@DIERPBase + "&what=feed&v=2"
+	DIERP Feed URL		: @@DIERPBase + "&what=feed"
 	DIERP Ack URL		: @@DIERPBase + "&what=ack"
 	DIERP Post URL		: @@DIERPBase + "&what=daybook&from=" + $$String:##DIERPFrom + "&to=" + $$String:##DIERPTo
 	DIERP Live		: NOT $IsCancelled AND NOT $IsOptional
@@ -57,11 +56,7 @@
 	06 : HTTP POST : @@DIERPPostURL : ASCII : DIERP DayBook : DIERP Post Error
 	;; 2. the ERP's entries into Tally
 	07 : WALK COLLECTION : DIERP Feed
-	07a :   IF : $$IsEqual:$VTYPE:"Purchase"
-	07b :     CALL : DIERP Make Bill : $ID : $VDATE : $NARR : $REF : $L1 : $A1 : $L2 : $A2 : $L3 : $A3 : $L4 : $A4 : $L5 : $A5 : $L6 : $A6 : $L7 : $A7 : $L8 : $A8
-	07c :   ELSE
-	08 :     CALL : DIERP Make Voucher : $ID : $VTYPE : $VDATE : $BANK : $LEDGER : $AMT : $NARR : $CANCEL
-	08a :   END IF
+	08 :   CALL : DIERP Make Voucher : $ID : $VTYPE : $VDATE : $BANK : $LEDGER : $AMT : $NARR : $CANCEL
 	09 : END WALK
 	;; 3. what was made, back to the ERP
 	10 : IF : NOT $$IsEmpty:##DIERPDone
@@ -126,135 +121,7 @@
 	40 : END IF
 	41 : RETURN
 
-;; one ERP bill: a Purchase voucher. Each line: a ledger and its amount (more than 0 is debit, less than 0 credit).
-;; It is made only when Tally has every ledger; otherwise the ERP is told which ledger is missing.
-[Function: DIERP Make Bill]
-	Parameter : pID		: String
-	Parameter : pDate	: String
-	Parameter : pNarr	: String
-	Parameter : pRef	: String
-	Parameter : pL1	: String
-	Parameter : pA1	: String
-	Parameter : pL2	: String
-	Parameter : pA2	: String
-	Parameter : pL3	: String
-	Parameter : pA3	: String
-	Parameter : pL4	: String
-	Parameter : pA4	: String
-	Parameter : pL5	: String
-	Parameter : pA5	: String
-	Parameter : pL6	: String
-	Parameter : pA6	: String
-	Parameter : pL7	: String
-	Parameter : pA7	: String
-	Parameter : pL8	: String
-	Parameter : pA8	: String
-	Variable  : vMiss	: String
-	01 : SET : vMiss : ""
-	c1 : IF : NOT $$IsEmpty:##pL1 AND $$IsEmpty:$Name:Ledger:##pL1
-	c1a :   SET : vMiss : ##vMiss + ##pL1 + ", "
-	c1b : END IF
-	c2 : IF : NOT $$IsEmpty:##pL2 AND $$IsEmpty:$Name:Ledger:##pL2
-	c2a :   SET : vMiss : ##vMiss + ##pL2 + ", "
-	c2b : END IF
-	c3 : IF : NOT $$IsEmpty:##pL3 AND $$IsEmpty:$Name:Ledger:##pL3
-	c3a :   SET : vMiss : ##vMiss + ##pL3 + ", "
-	c3b : END IF
-	c4 : IF : NOT $$IsEmpty:##pL4 AND $$IsEmpty:$Name:Ledger:##pL4
-	c4a :   SET : vMiss : ##vMiss + ##pL4 + ", "
-	c4b : END IF
-	c5 : IF : NOT $$IsEmpty:##pL5 AND $$IsEmpty:$Name:Ledger:##pL5
-	c5a :   SET : vMiss : ##vMiss + ##pL5 + ", "
-	c5b : END IF
-	c6 : IF : NOT $$IsEmpty:##pL6 AND $$IsEmpty:$Name:Ledger:##pL6
-	c6a :   SET : vMiss : ##vMiss + ##pL6 + ", "
-	c6b : END IF
-	c7 : IF : NOT $$IsEmpty:##pL7 AND $$IsEmpty:$Name:Ledger:##pL7
-	c7a :   SET : vMiss : ##vMiss + ##pL7 + ", "
-	c7b : END IF
-	c8 : IF : NOT $$IsEmpty:##pL8 AND $$IsEmpty:$Name:Ledger:##pL8
-	c8a :   SET : vMiss : ##vMiss + ##pL8 + ", "
-	c8b : END IF
-	02 : IF : NOT $$IsEmpty:##vMiss
-	03 :   SET : DIERP Failed : ##DIERPFailed + 1
-	04 :   SET : DIERP Done : ##DIERPDone + ##pID + ":error:not ledgers in Tally: " + ##vMiss + ";"
-	05 :   RETURN
-	06 : END IF
-	07 : NEW OBJECT : Voucher
-	08 : SET VALUE : Date : $$Date:##pDate
-	09 : SET VALUE : EffectiveDate : $$Date:##pDate
-	10 : SET VALUE : VoucherTypeName : "Purchase"
-	11 : SET VALUE : VoucherNumber : ##pID
-	12 : SET VALUE : Reference : ##pRef
-	13 : SET VALUE : Narration : ##pNarr
-	14 : SET VALUE : PersistedView : "Accounting Voucher View"
-	l1 : IF : NOT $$IsEmpty:##pL1
-	l1a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l1b :   SET VALUE : LedgerName : ##pL1
-	l1c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA1 > 0
-	l1d :   SET VALUE : Amount : -1 * $$AsAmount:##pA1
-	l1e :   SET TARGET : ..
-	l1f : END IF
-	l2 : IF : NOT $$IsEmpty:##pL2
-	l2a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l2b :   SET VALUE : LedgerName : ##pL2
-	l2c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA2 > 0
-	l2d :   SET VALUE : Amount : -1 * $$AsAmount:##pA2
-	l2e :   SET TARGET : ..
-	l2f : END IF
-	l3 : IF : NOT $$IsEmpty:##pL3
-	l3a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l3b :   SET VALUE : LedgerName : ##pL3
-	l3c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA3 > 0
-	l3d :   SET VALUE : Amount : -1 * $$AsAmount:##pA3
-	l3e :   SET TARGET : ..
-	l3f : END IF
-	l4 : IF : NOT $$IsEmpty:##pL4
-	l4a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l4b :   SET VALUE : LedgerName : ##pL4
-	l4c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA4 > 0
-	l4d :   SET VALUE : Amount : -1 * $$AsAmount:##pA4
-	l4e :   SET TARGET : ..
-	l4f : END IF
-	l5 : IF : NOT $$IsEmpty:##pL5
-	l5a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l5b :   SET VALUE : LedgerName : ##pL5
-	l5c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA5 > 0
-	l5d :   SET VALUE : Amount : -1 * $$AsAmount:##pA5
-	l5e :   SET TARGET : ..
-	l5f : END IF
-	l6 : IF : NOT $$IsEmpty:##pL6
-	l6a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l6b :   SET VALUE : LedgerName : ##pL6
-	l6c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA6 > 0
-	l6d :   SET VALUE : Amount : -1 * $$AsAmount:##pA6
-	l6e :   SET TARGET : ..
-	l6f : END IF
-	l7 : IF : NOT $$IsEmpty:##pL7
-	l7a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l7b :   SET VALUE : LedgerName : ##pL7
-	l7c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA7 > 0
-	l7d :   SET VALUE : Amount : -1 * $$AsAmount:##pA7
-	l7e :   SET TARGET : ..
-	l7f : END IF
-	l8 : IF : NOT $$IsEmpty:##pL8
-	l8a :   INSERT COLLECTION OBJECT : AllLedgerEntries
-	l8b :   SET VALUE : LedgerName : ##pL8
-	l8c :   SET VALUE : IsDeemedPositive : $$AsAmount:##pA8 > 0
-	l8d :   SET VALUE : Amount : -1 * $$AsAmount:##pA8
-	l8e :   SET TARGET : ..
-	l8f : END IF
-	20 : CREATE TARGET
-	21 : IF : $$LastResult
-	22 :   SET : DIERP Made : ##DIERPMade + 1
-	23 :   SET : DIERP Done : ##DIERPDone + ##pID + ":ok;"
-	24 : ELSE
-	25 :   SET : DIERP Failed : ##DIERPFailed + 1
-	26 :   SET : DIERP Done : ##DIERPDone + ##pID + ":error:Tally did not accept the bill;"
-	27 : END IF
-	28 : RETURN
-
-;; ---------- what the ERP sends: <ENVELOPE><VOUCHER><ID/><VTYPE/><VDATE/><BANK/><LEDGER/><AMT/><NARR/><CANCEL/></VOUCHER>...</ENVELOPE>; a bill adds <REF/> and <L1/><A1/> ... <L8/><A8/> ----------
+;; ---------- what the ERP sends: <ENVELOPE><VOUCHER><ID/><VTYPE/><VDATE/><BANK/><LEDGER/><AMT/><NARR/><CANCEL/></VOUCHER>…</ENVELOPE> ----------
 [Collection: DIERP Feed]
 	Data Source	: HTTP XML : @@DIERPFeedURL
 	XML Object Path	: VOUCHER : 1 : ENVELOPE
@@ -319,7 +186,7 @@
 	Set as	: if $$IsDebit:$Amount then "Yes" else "No"
 	XML Tag	: "DR"
 
-;; ---------- what was made: <ENVELOPE><DONE>ID:ok;ID:error:reason;...</DONE></ENVELOPE> ----------
+;; ---------- what was made: <ENVELOPE><DONE>ID:ok;ID:error:reason;…</DONE></ENVELOPE> ----------
 [Report: DIERP Ack]
 	Form	: DIERP Ack
 [Form: DIERP Ack]
