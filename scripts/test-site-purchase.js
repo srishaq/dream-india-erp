@@ -226,6 +226,31 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal(o2.status, 200, o2.error); assert.ok(!o2.balance);
   });
 
+  await step('One order, bills from several vendors and part still to come: each bill its own entry, the rest awaiting delivery (11 Dec 2026)', async () => {
+    const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
+    const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M25', qty: 10 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
+    await P(sameer, { op: 'approve', id: pr.id, data: {} });
+    assert.equal((await P(buyer1, { op: 'order', id: pr.id, data: { qty: 10, rate: 6000, vendor: 'Plant G', poNo: 'PO-88' } })).status, 200);
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    assert.equal((await P(siteeng, { op: 'receive', id: pr.id, data: { qty: 6, challan: 'DC-1, DC-2', date: today } })).status, 200);
+    const bad = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000 }, { vendor: 'Plant S', qty: 1, billNo: 'S-9', amount: 6000 }], pending: 4 } });
+    assert.match(bad.error, /add up to 5/);
+    assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000 }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000 }], pending: 9 } })).error, /Only 4 /);
+    const r = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, challan: 'DC-1' }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, challan: 'DC-2' }], pending: 4 } });
+    assert.equal(r.status, 200, r.error);
+    assert.deepEqual([r.doc.status, r.doc.order.vendor, r.doc.qty, r.doc.billCheck.billNo], ['with_accounts', 'Plant G', 4, 'G-1']);
+    const b2 = r.balance.find((x) => x.status === 'with_accounts'), rest = r.balance.find((x) => x.status === 'ordered');
+    assert.deepEqual([b2.no, b2.order.vendor, b2.qty, b2.order.amount, b2.receipt.challan, b2.order.orderedFrom], [pr.no + '-B', 'Plant S', 2, 12000, 'DC-2', 'Plant G']);
+    assert.deepEqual([rest.no, rest.order.vendor, rest.qty, rest.order.amount, !!rest.receipt], [pr.no + '-C', 'Plant G', 4, 24000, false]);
+    // each goes on by itself: Accounts enter the second vendor's bill; the rest is received later
+    const be = await P(acc, { op: 'bill_enter', id: b2.id, data: { billNo: 'S-9', billDate: today, amount: 12000, gst: 1830, scan: JPEG } });
+    assert.equal(be.status, 200, be.error); assert.equal(be.doc.bill.vendor, 'Plant S');
+    assert.equal((await P(siteeng, { op: 'receive', id: rest.id, data: { qty: 4, challan: 'DC-3', date: today } })).status, 200);
+    // one bill for all of it from the ordered vendor still works the old way
+    const one = await P(buyer1, { op: 'bill_check', id: rest.id, data: { billNo: 'G-2', billAmount: 24000 } });
+    assert.equal(one.status, 200, one.error); assert.ok(!one.balance);
+  });
+
   await step('The bill: ordered without a bill, the site signs it, Purchase checks it, Accounts enter it, Management approves it, then it can be paid', async () => {
     const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
     const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M20', qty: 10 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
