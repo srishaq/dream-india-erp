@@ -318,6 +318,15 @@ module.exports = route({
       if (b.ledgerMap && typeof b.ledgerMap === 'object') { const m = {}; for (const [k, v] of Object.entries(b.ledgerMap).slice(0, 2000)) { const t = str(v, 150); if (t && t !== k) m[str(k, 150)] = t; } await TF.save({ ...(await TF.settings()), ledgerMap: m }); }
       if (b.company != null) { const c = str(b.company, 120); if (!c) throw fail(400, 'Type the company name exactly as it is in Tally.'); await TF.save({ ...(await TF.settings()), company: c }); }
       let key = null;
+      // the add-on with a new key in it, fetched once by a short-lived link (so the key is never shown on screen):
+      // the link is good for 15 minutes and for one download
+      if (b.addonOnce) {
+        const k = await TF.newKey(u);
+        await audit.record(db.q, { user: u, action: 'tally-key', entity: 'settings', entityId: 'tally_feed', note: 'New Tally link key made into a one-time add-on download; any earlier key stopped working' });
+        const t = require('crypto').randomBytes(18).toString('base64url');
+        await db.q("insert into job_marks (key, info) values ($1, $2) on conflict (key) do update set info = excluded.info, done_at = now()", ['tally-addon:' + t, { k, until: Date.now() + 15 * 60e3, by: u.id }]);
+        return res.json({ ok: true, link: `/api/tally?what=addon&t=${t}` });
+      }
       if (b.newKey) { key = await TF.newKey(u); await audit.record(db.q, { user: u, action: 'tally-key', entity: 'settings', entityId: 'tally_feed', note: 'New Tally link key made; any earlier key stopped working' }); }
       return res.json({ ok: true, key, status: await TF.status() });
     }

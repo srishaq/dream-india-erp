@@ -23,6 +23,12 @@ const answer = (o) => `<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>${o.status 
 module.exports = route({
   GET: async (req, res) => {
     const q = req.query || {};
+    if (q.what === 'addon') { // the one-time download made on the Tally link page (no key in the address)
+      const m = await require('../lib/db').one('select info from job_marks where key = $1', ['tally-addon:' + String(q.t || '')]);
+      await require('../lib/db').q('delete from job_marks where key = $1', ['tally-addon:' + String(q.t || '')]);
+      if (!m || !m.info || !(m.info.until > Date.now())) throw fail(410, 'This download link has expired or was used. Make a new one on the Tally link page.');
+      q.key = m.info.k;
+    }
     if (!(await TF.check(q.key))) throw fail(401, 'Wrong or missing key.');
     if (q.what === 'feed') {
       // the add-on only creates vouchers: an entry it has fetched once is not sent again (even if Tally's confirmation
@@ -37,7 +43,7 @@ module.exports = route({
       await BT.markPulled(bills);
       return xmlOut(res, T.feedXml(list).replace(/<\/ENVELOPE>$/, BT.feedXml(bills) + '</ENVELOPE>'));
     }
-    if (q.what === 'tdl') {
+    if (q.what === 'tdl' || q.what === 'addon') {
       // the add-on file with this key in it, as a download (the Tally link page's button does the same in the browser)
       const base = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
       const t = await (await fetch(base + '/tally/DreamIndia-ERP.tdl', { cache: 'no-store' })).text();
