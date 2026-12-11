@@ -24,6 +24,7 @@ module.exports = route({
     if (b.action === 'summary') return res.json({ ok: true, settings: await sa.settings(), summary: await sa.buildSummary(), to: (await sa.bosses()).map((p) => ({ name: p.name, email: p.email || '', phone: p.phone || '' })), approvers: (await sa.approvers()).map((p) => ({ name: p.name, email: p.email || '', phone: p.phone || '' })), live: process.env.ERP_LIVE === '1' });
     if (b.action === 'summary-settings') { if (u.role !== 'admin') throw fail(403, 'Only the Admin can change this.'); return res.json({ ok: true, settings: await sa.saveSettings(b.settings || {}) }); }
     if (b.action === 'approval-test') { if (u.role !== 'admin') throw fail(403, 'Only the Admin can send a test.'); return res.json({ ok: true, result: await sa.approvalTest(u.name) }); }
+    if (b.action === 'wa-hook-calls') { if (u.role !== 'admin') throw fail(403, 'Only the Admin.'); const r = await require('../lib/db').one("select info from job_marks where key = 'wa-hook-calls'"); const w = require('../lib/whatsapp'); return res.json({ ok: true, provider: w.provider ? w.provider() : null, calls: ((r && r.info) || {}).list || [] }); }
     if (b.action === 'summary-send') return res.json({ ok: true, result: await sa.sendSummary({ trigger: 'manual', force: true }) });
     if (b.action !== 'alerts') throw fail(400, 'Unknown action.');
     return res.json({ ok: true, limits: await mgmt.saveAlertLimits(b.limits || {}) });
