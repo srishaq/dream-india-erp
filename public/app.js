@@ -3082,7 +3082,7 @@
       ['tds_deducted', 'net_payable', 'total_bill', 'tds_rate'].forEach((k) => F(k) && F(k).addEventListener('input', () => (F(k).dataset.typed = 1)));
       if ((row && row.bill_ids) || !P.bills.length) return; // a statement's payment row can be matched to the bill it pays
       const box = document.createElement('div'); box.className = 'note'; box.style.margin = '0 0 10px';
-      box.innerHTML = `<label style="margin:0 0 4px"><b>Paying an approved purchase bill?</b> (${P.bills.length} approved by Accounts, waiting to be paid)</label><select id="poPick"><option value="">No, an ordinary payment</option>${P.bills.map((b) => `<option value="${esc(b.id)}">${esc(b.vendor || 'Vendor')} · ${esc(b.material || '')}${b.billNo ? ' · bill ' + esc(b.billNo) : ''} · ${inr(b.amount)}</option>`).join('')}</select>
+      box.innerHTML = `<label style="margin:0 0 4px"><b>Paying an approved purchase bill?</b> (${P.bills.length} approved by Management, waiting to be paid)</label><select id="poPick"><option value="">No, an ordinary payment</option>${P.bills.map((b) => `<option value="${esc(b.id)}">${esc(b.vendor || 'Vendor')} · ${esc(b.material || '')}${b.billNo ? ' · bill ' + esc(b.billNo) : ''} · ${inr(b.amount)}${b.payOn ? ' · pay on ' + fmtD(b.payOn) : ''}</option>`).join('')}</select>
         <p class="small muted" style="margin:4px 0 0">Choosing one fills the payee, head${row ? '' : ', amount'} and bill details. When you save, the order is marked Paid on the Purchase page.</p>`;
       const h2 = dl.querySelector('h2'); h2.after(box);
       $('#poPick', dl).onchange = (e) => {

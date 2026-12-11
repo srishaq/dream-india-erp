@@ -25,16 +25,17 @@
     const facts = `<dl><dt>For</dt><dd>${esc(o.material)} ${esc(o.items.map((i) => i.spec).join(', '))}, ${esc(o.building)} · ${esc(o.floor)}</dd>
       <dt>Bill</dt><dd>${esc(B.billNo)} of ${esc(day(B.billDate))}${B.gst != null ? `, GST ${inr(B.gst)}` : ''}</dd>${B.poNo ? `<dt>PO</dt><dd>${esc(B.poNo)}</dd>` : ''}
       <dt>Ordered</dt><dd>${q(O.qty)} ${esc(o.unit)}${O.rate ? ` at ${inr(O.rate)}` : ''}</dd>${R.qty != null ? `<dt>Delivered</dt><dd>${q(R.qty)} ${esc(o.unit)}, challan ${esc(R.challan)}, ${esc(day(R.date))}</dd>` : ''}
-      <dt>Entered by</dt><dd>${esc(B.by)} (Accounts)</dd>${B.note ? `<dt>Note</dt><dd>${esc(B.note)}</dd>` : ''}</dl>
+      <dt>Entered by</dt><dd>${esc(B.by)} (${B.team === 'purchase' ? 'Purchase' : 'Accounts'})</dd>${B.note ? `<dt>Note</dt><dd>${esc(B.note)}</dd>` : ''}</dl>
       ${B.scan ? `<p><a class="scan" href="/api/me?purchase=1&scan=1&t=${encodeURIComponent(t)}" target="_blank" rel="noopener">View the scanned bill</a></p>` : ''}`;
     const chk = B.over ? ['over', `Above what was delivered: ${inr(B.expect)} at the order rate.`] : ['ok', `Matches the order${B.expect ? ` (${inr(B.expect)})` : ''}.`];
     if (o.status !== 'bill_approval') {
       const a = o.billApproval;
-      app.innerHTML = `${head}${facts}<div class="done ${a && a.ok ? 'ok' : 'no'}"><div class="big">${a && a.ok ? '✓' : a ? '✕' : '·'}</div><h1>${a ? `${a.ok ? 'Approved for payment' : 'Sent back'} by ${esc(a.by)}` : 'Not waiting for approval'}</h1></div>`;
+      app.innerHTML = `${head}${facts}<div class="done ${a && a.ok ? 'ok' : 'no'}"><div class="big">${a && a.ok ? '✓' : a ? '✕' : '·'}</div><h1>${a ? `${a.ok ? 'Approved for payment' : 'Sent back'} by ${esc(a.by)}` : 'Not waiting for approval'}</h1>${a && a.payOn ? `<p class="muted">To be paid on ${esc(day(a.payOn))}</p>` : ''}</div>`;
       return;
     }
     app.innerHTML = `${head}${facts}<div class="budget ${chk[0]}">${esc(chk[1])}</div>
-      <label id="whyL" hidden>Why it goes back to Accounts<textarea id="why" maxlength="300" placeholder="e.g. Rate is above the PO, ask for a revised bill"></textarea></label>
+      <label>Approve and pay on (optional)<input type="date" id="payOn" min="${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}" style="font-size:17px;padding:10px;border-radius:10px;border:1px solid #ccc;width:100%;box-sizing:border-box"></label>
+      <label id="whyL" hidden>Why it goes back to ${B.team === 'purchase' ? 'Purchase' : 'Accounts'}<textarea id="why" maxlength="300" placeholder="e.g. Rate is above the PO, ask for a revised bill"></textarea></label>
       <div class="err" id="err" role="alert"></div>
       <div class="acts"><button class="no" id="no">Send back</button><button class="yes" id="yes">Approve for payment</button></div>`;
     wire(head, true);
@@ -48,10 +49,10 @@
       err.textContent = '';
       document.querySelectorAll('button').forEach((x) => (x.disabled = true));
       let r, res;
-      try { r = await fetch('/api/me?purchase=1', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'link', t, ok, note: ok ? '' : why.value.trim() }) }); res = await r.json(); }
+      try { r = await fetch('/api/me?purchase=1', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'link', t, ok, note: ok ? '' : why.value.trim(), payOn: bill && ok && document.getElementById('payOn') ? document.getElementById('payOn').value : '' }) }); res = await r.json(); }
       catch (e) { document.querySelectorAll('button').forEach((x) => (x.disabled = false)); err.textContent = 'No connection. Tap again when the signal is back.'; return; }
       if (!r.ok) { document.querySelectorAll('button').forEach((x) => (x.disabled = false)); err.textContent = res.error || 'Could not save. Try again.'; return; }
-      app.innerHTML = `${head}<div class="done ${ok ? 'ok' : 'no'}"><div class="big">${ok ? '✓' : '✕'}</div><h1>${esc(res.no)} ${bill ? (ok ? 'bill approved' : 'bill sent back') : ok ? 'approved' : 'rejected'}</h1><p class="muted">${bill ? (ok ? 'Accounts can now pay it.' : 'Accounts will see your reason.') : ok ? 'Purchase can now order it.' : 'The site will see your reason.'}</p></div>`;
+      app.innerHTML = `${head}<div class="done ${ok ? 'ok' : 'no'}"><div class="big">${ok ? '✓' : '✕'}</div><h1>${esc(res.no)} ${bill ? (ok ? 'bill approved' : 'bill sent back') : ok ? 'approved' : 'rejected'}</h1><p class="muted">${bill ? (ok ? (res.payOn ? `Accounts will pay it on ${esc(day(res.payOn))}.` : 'Accounts can now pay it.') : 'Your reason goes with it.') : ok ? 'Purchase can now order it.' : 'The site will see your reason.'}</p></div>`;
     };
     document.getElementById('yes').onclick = () => go(true);
     document.getElementById('no').onclick = () => go(false);

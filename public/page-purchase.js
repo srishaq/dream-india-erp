@@ -350,16 +350,19 @@ function actionBox(o) {
     ${itemTable(o)}
     <p class="note" style="margin:0">Ordered ${q(o.order.qty, 2)} ${u} from ${esc(o.order.vendor)}${o.order.rate ? ` at ${multi(o) ? 'an average of ' : ''}${inr(o.order.rate)}` : ''}${o.order.poNo ? `, PO ${esc(o.order.poNo)}` : ''}. Site received ${q(o.receipt.qty, 2)} ${u} (challan ${esc(o.receipt.challan)}). Check the bill the site manager signed against the PO and the amount, then hand the physical copy to Accounts.</p>
     ${multi(o) ? `<div class="form"><label class="field">Bill no.<input name="billNo" autocomplete="off" value="${esc(o.order.billNo || '')}"></label>
+    <label class="field">Bill date<input name="billDate" type="date"></label>
     <label class="field">Bill amount, incl. GST (₹)<input name="billAmount" inputmode="decimal" placeholder="${o.order.rate ? 'PO: ' + inr(receivedValue(o)) : ''}"></label>
+    <label class="field">GST in the bill (₹)<input name="gst" inputmode="decimal"></label>
     <label class="field wide">Note<textarea name="note" placeholder="Needed if the bill does not match the PO"></textarea></label></div>` : `
-    <p class="note" style="margin:8px 0 4px"><b>One line per bill.</b> Material came from more than one vendor, or in more than one bill? Add a line for each: each bill goes to Accounts as its own entry.</p>
+    <p class="note" style="margin:8px 0 4px"><b>One line per bill.</b> Material came from more than one vendor, or in more than one bill? Add a line for each: each bill goes to Management for approval as its own entry.</p>
     <div class="items" id="bills">${billRow(o, { vendor: o.order.vendor, qty: o.receipt.qty, billNo: o.order.billNo || '', challan: o.receipt.challan })}</div>
     <div class="acts" style="justify-content:flex-start;margin:4px 0"><button type="button" class="btn" id="addBill">+ Add a bill from another vendor</button></div>
     <label style="display:flex;gap:6px;align-items:center;margin:2px 0 6px"><input type="checkbox" id="billLater"> The rest of the bill comes later (delivered, bill not received yet)</label>
     <div class="form"><label class="field">Still to come (not delivered yet), ${u}<input id="pend" inputmode="decimal" value="${Math.max(0, Math.round(((+o.order.qty || 0) - (+o.receipt.qty || 0)) * 1000) / 1000) || ''}" placeholder="0"></label>
     <label class="field wide">Note<textarea name="note" placeholder="Needed if the bills do not match what was received or the PO"></textarea></label></div>
     <p class="note" id="billSum" style="margin:0"></p>`}<p class="err"></p>
-    <div class="acts"><button class="btn go" data-op="bill_check">Verified, hand the bill to Accounts</button></div></div>`;
+    <label class="field wide" style="margin-top:6px">Scan of the signed bill (photo or PDF, optional)<input type="file" id="billScan" accept="image/*,application/pdf" capture="environment"><span class="note" id="billScanNote"></span></label>
+    <div class="acts"><button class="btn go" data-op="bill_check">Verified, send to Management for approval</button></div></div>`;
   // Accounts enter the bill; it then goes to Management (WhatsApp and email) for approval
   if (o.status === 'with_accounts' && c.accounts) return `<div class="box"><h4>Enter the bill</h4>
     ${o.billApproval && !o.billApproval.ok ? `<p class="note bad">Sent back by ${who(o.billApproval.by)}: ${esc(o.billApproval.note || '')}</p>` : ''}
@@ -375,21 +378,23 @@ function actionBox(o) {
     <div class="acts"><button class="btn warn" data-op="hold">Put on hold</button><button class="btn go" data-op="bill_enter">Save and send for approval</button></div></div>`;
   if (o.status === 'bill_approval' && c.approve) return `<div class="box"><h4>Approve the bill for payment</h4>
     <p class="note" style="margin:0">${esc(o.bill.vendor)}, bill ${esc(o.bill.billNo)} of ${esc(o.bill.billDate)}: <b>${inr(o.bill.amount)}</b>${o.bill.gst != null ? ` (GST ${inr(o.bill.gst)})` : ''}${o.bill.poNo ? `, PO ${esc(o.bill.poNo)}` : ''}. Received ${q(o.receipt ? o.receipt.qty : o.order.qty, 2)} ${u}${o.bill.expect ? `, ${inr(o.bill.expect)} at the order rate` : ''}.${o.bill.over ? ' <b class="bad">The bill is above what was delivered.</b>' : ''}${o.bill.scan ? ` <a href="/api/me?purchase=1&photo=${encodeURIComponent(o.id + 'bill')}" target="_blank" rel="noopener">View the scanned bill</a>` : ''}</p>
-    <div class="form"><label class="field wide">Note<textarea name="note" placeholder="Reason, needed to send it back"></textarea></label></div><p class="err"></p>
-    <div class="acts"><button class="btn warn" data-op="bill_back">Send back to Accounts</button><button class="btn go" data-op="bill_ok">Approve for payment</button></div></div>`;
-  if (o.status === 'bill_approval' && c.accounts) return `<div class="box"><h4>Waiting for Management</h4><p class="note" style="margin:0">The bill (${inr(o.bill.amount)}) is with Management for approval. They were sent it on WhatsApp and email.</p></div>`;
+    <div class="form"><label class="field">Pay on (optional)<input name="payOn" type="date"></label><label class="field wide">Note<textarea name="note" placeholder="Reason, needed to send it back"></textarea></label></div><p class="err"></p>
+    <div class="acts"><button class="btn warn" data-op="bill_back">Send back to ${o.bill.team === 'purchase' ? 'Purchase' : 'Accounts'}</button><button class="btn go" data-op="bill_ok">Approve for payment</button></div></div>`;
+  if (o.status === 'bill_approval' && (c.accounts || c.order)) return `<div class="box"><h4>Waiting for Management</h4><p class="note" style="margin:0">The bill (${inr(o.bill.amount)}) is with Management for approval. They were sent it on WhatsApp and email.</p></div>`;
   if (o.status === 'accounts_ok' && c.accounts) return `<div class="box"><h4>Pay this bill</h4>
-    <p class="note" style="margin:0">Approved for ${inr(o.accounts.payable || o.order.amount)}. Pay it from <b>Accounts → Payments Out</b> in the ERP: add a row and choose this bill under "Paying an approved purchase bill?". Saving that payment marks the bill Paid here, so every payment is in the books.</p>
+    <p class="note" style="margin:0">Approved for ${inr(o.accounts.payable || o.order.amount)}${o.accounts.payOn ? `, <b>to be paid on ${day(o.accounts.payOn)}</b>` : ''}. Pay it from <b>Accounts → Payments Out</b> in the ERP: add a row and choose this bill under "Paying an approved purchase bill?". Saving that payment marks the bill Paid here, so every payment is in the books.</p>
     <div class="acts"><a class="btn go" href="/#/reg-payments">Open Payments Out</a></div></div>`;
   return '';
 }
 // one bill line on "Verify the bill": vendor, quantity on the bill, bill no., amount, challan(s)
 function billRow(o, b) {
-  return `<div class="irow" data-bill style="display:grid;grid-template-columns:2fr 1fr 1.2fr 1.2fr 1.6fr auto;gap:6px;align-items:end;margin-bottom:6px">
+  return `<div class="irow" data-bill style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr)) auto;gap:6px;align-items:end;margin-bottom:6px">
     <label class="field">Vendor<input data-b="vendor" value="${esc(b.vendor || '')}" autocomplete="off"></label>
     <label class="field">Qty, ${esc(o.unit)}<input data-b="qty" inputmode="decimal" value="${b.qty != null ? esc(String(b.qty)) : ''}"></label>
     <label class="field">Bill no.<input data-b="billNo" value="${esc(b.billNo || '')}" autocomplete="off"></label>
+    <label class="field">Bill date<input data-b="billDate" type="date" value="${esc(b.billDate || '')}"></label>
     <label class="field">Amount incl. GST (₹)<input data-b="amount" inputmode="decimal" placeholder="${o.order.rate && b.qty ? 'PO: ' + inr(b.qty * o.order.rate) : ''}"></label>
+    <label class="field">GST (₹)<input data-b="gst" inputmode="decimal"></label>
     <label class="field">Challan(s)<input data-b="challan" value="${esc(b.challan || '')}" autocomplete="off"></label>
     <button type="button" class="btn" data-rmbill title="Remove this bill" style="padding:6px 10px">×</button></div>`;
 }
@@ -501,13 +506,13 @@ function showOrder(id, okMsg) {
     const rows = $$('#sheet .box [data-spec]');
     if (rows.length) data.items = rows.map((r) => { const x = { spec: r.dataset.spec }; r.querySelectorAll('[data-k]').forEach((el) => (x[el.dataset.k] = el.value)); return x; });
     // one size from several vendors: every row goes as a part; one row per size on a one-size order: the plain fields
-    if (op === 'bill_enter' && billScan) data.scan = billScan;
+    if ((op === 'bill_enter' || op === 'bill_check') && billScan) data.scan = billScan;
     if (op === 'bill_check' && $$('#sheet [data-bill]').length) {
       data.bills = $$('#sheet [data-bill]').map((r) => { const x = {}; r.querySelectorAll('[data-b]').forEach((el) => (x[el.dataset.b] = el.value.replace(/,/g, '').trim())); return x; });
       data.pending = ($('#pend') && $('#pend').value.replace(/,/g, '').trim()) || '';
       if ($('#billLater') && $('#billLater').checked) data.billLater = true;
       // one bill from the ordered vendor for all of it: the plain check, as before
-      if (data.bills.length === 1 && !(+data.pending > 0) && !data.billLater && data.bills[0].vendor.toLowerCase() === String(o.order.vendor || '').toLowerCase()) { data.billNo = data.bills[0].billNo; data.billAmount = data.bills[0].amount; delete data.bills; }
+      if (data.bills.length === 1 && !(+data.pending > 0) && !data.billLater && data.bills[0].vendor.toLowerCase() === String(o.order.vendor || '').toLowerCase()) { data.billNo = data.bills[0].billNo; data.billAmount = data.bills[0].amount; data.billDate = data.bills[0].billDate; data.gst = data.bills[0].gst; delete data.bills; }
     }
     if (op === 'order' && data.items) {
       if (data.items.length > new Set(data.items.map((x) => x.spec)).size) { data.parts = data.items; delete data.items; }

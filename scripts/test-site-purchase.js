@@ -233,21 +233,21 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal((await P(buyer1, { op: 'order', id: pr.id, data: { qty: 10, rate: 6000, vendor: 'Plant G', poNo: 'PO-88' } })).status, 200);
     const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
     assert.equal((await P(siteeng, { op: 'receive', id: pr.id, data: { qty: 6, challan: 'DC-1, DC-2', date: today } })).status, 200);
-    const bad = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000 }, { vendor: 'Plant S', qty: 1, billNo: 'S-9', amount: 6000 }], pending: 4 } });
+    const bad = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today }, { vendor: 'Plant S', qty: 1, billNo: 'S-9', amount: 6000, billDate: today }], pending: 4 } });
     assert.match(bad.error, /add up to 5/);
-    assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000 }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000 }], pending: 9 } })).error, /Only 4 /);
-    const r = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, challan: 'DC-1' }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, challan: 'DC-2' }], pending: 4 } });
+    assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, billDate: today }], pending: 9 } })).error, /Only 4 /);
+    const r = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today, challan: 'DC-1' }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, billDate: today, challan: 'DC-2' }], pending: 4 } });
     assert.equal(r.status, 200, r.error);
-    assert.deepEqual([r.doc.status, r.doc.order.vendor, r.doc.qty, r.doc.billCheck.billNo], ['with_accounts', 'Plant G', 4, 'G-1']);
-    const b2 = r.balance.find((x) => x.status === 'with_accounts'), rest = r.balance.find((x) => x.status === 'ordered');
+    assert.deepEqual([r.doc.status, r.doc.order.vendor, r.doc.qty, r.doc.bill.billNo, r.doc.bill.team], ['bill_approval', 'Plant G', 4, 'G-1', 'purchase']);
+    const b2 = r.balance.find((x) => x.status === 'bill_approval'), rest = r.balance.find((x) => x.status === 'ordered');
     assert.deepEqual([b2.no, b2.order.vendor, b2.qty, b2.order.amount, b2.receipt.challan, b2.order.orderedFrom], [pr.no + '-B', 'Plant S', 2, 12000, 'DC-2', 'Plant G']);
     assert.deepEqual([rest.no, rest.order.vendor, rest.qty, rest.order.amount, !!rest.receipt], [pr.no + '-C', 'Plant G', 4, 24000, false]);
-    // each goes on by itself: Accounts enter the second vendor's bill; the rest is received later
-    const be = await P(acc, { op: 'bill_enter', id: b2.id, data: { billNo: 'S-9', billDate: today, amount: 12000, gst: 1830, scan: JPEG } });
-    assert.equal(be.status, 200, be.error); assert.equal(be.doc.bill.vendor, 'Plant S');
+    // each goes on by itself: Management approves the second vendor's bill and says when to pay; the rest is received later
+    const be = await P(sameer, { op: 'bill_ok', id: b2.id, data: { payOn: '2026-12-20' } });
+    assert.equal(be.status, 200, be.error); assert.deepEqual([be.doc.status, be.doc.bill.vendor, be.doc.accounts.payOn], ['accounts_ok', 'Plant S', '2026-12-20']);
     assert.equal((await P(siteeng, { op: 'receive', id: rest.id, data: { qty: 4, challan: 'DC-3', date: today } })).status, 200);
     // one bill for all of it from the ordered vendor still works the old way
-    const one = await P(buyer1, { op: 'bill_check', id: rest.id, data: { billNo: 'G-2', billAmount: 24000 } });
+    const one = await P(buyer1, { op: 'bill_check', id: rest.id, data: { billNo: 'G-2', billAmount: 24000, billDate: today } });
     assert.equal(one.status, 200, one.error); assert.ok(!one.balance);
   });
 
@@ -257,9 +257,9 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
     const a = await mk(8);
     await P(siteeng, { op: 'receive', id: a.id, data: { qty: 8, challan: 'DC-8', date: today } });
-    const r = await P(buyer1, { op: 'bill_check', id: a.id, data: { bills: [{ vendor: 'Plant K', qty: 4, billNo: 'K-1', amount: 24000 }], billLater: true } });
+    const r = await P(buyer1, { op: 'bill_check', id: a.id, data: { bills: [{ vendor: 'Plant K', qty: 4, billNo: 'K-1', amount: 24000, billDate: today }], billLater: true } });
     assert.equal(r.status, 200, r.error);
-    assert.deepEqual([r.doc.qty, r.doc.status, r.balance.length, r.balance[0].status, r.balance[0].qty, r.balance[0].receipt.qty], [4, 'with_accounts', 1, 'received', 4, 4]);
+    assert.deepEqual([r.doc.qty, r.doc.status, r.balance.length, r.balance[0].status, r.balance[0].qty, r.balance[0].receipt.qty], [4, 'bill_approval', 1, 'received', 4, 4]);
     // cancelling: not before ordering this way, and not once something was received
     const b = await mk(5);
     assert.equal((await P(siteeng, { op: 'cancel', id: b.id, data: { reason: 'Vendor delay' } })).status, 403);
@@ -280,7 +280,7 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.match((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'A-77' } })).error, /what was wrong/);
     const e = await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'A-77, A-78', qty: '6.5', note: 'Typed another order\'s challan' } });
     assert.equal(e.status, 200, e.error); assert.deepEqual([e.doc.receipt.challan, e.doc.receipt.qty, e.doc.receipt.edited.was.includes('WRONG-1')], ['A-77, A-78', 6.5, true]);
-    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'A-1', billAmount: 39000 } });
+    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'A-1', billAmount: 39000, billDate: today } });
     assert.equal((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'X', note: 'x' } })).status, 409);
   });
 
@@ -298,25 +298,22 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal((await P(siteeng, { op: 'bill_check', id: pr.id, data: {} })).status, 403);
     assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101' } })).error, /bill amount/);
     assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101', billAmount: 59000 } })).error, /more than the delivered quantity/);
-    const ck = await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101', billAmount: 59000, note: 'Pump charges extra' } });
-    assert.equal(ck.status, 200, ck.error); assert.equal(ck.doc.status, 'with_accounts');
-    // the old one-step approval by Accounts is gone
-    assert.equal((await P(acc, { op: 'accounts_ok', id: pr.id, data: {} })).status, 409);
-    assert.match((await P(acc, { op: 'bill_enter', id: pr.id, data: { billNo: 'Z-101', billDate: today } })).error, /bill amount/);
-    assert.match((await P(acc, { op: 'bill_enter', id: pr.id, data: { billNo: 'Z-101', billDate: today, amount: 59000 } })).error, /scan/);
-    const be = await P(acc, { op: 'bill_enter', id: pr.id, data: { billNo: 'Z-101', billDate: today, amount: 59000, gst: 9000, scan: JPEG } });
-    assert.equal(be.status, 200, be.error);
-    assert.deepEqual([be.doc.status, be.doc.bill.vendor, be.doc.bill.poNo, be.doc.bill.amount, be.doc.bill.expect, be.doc.bill.over], ['bill_approval', 'Plant Z', 'PO-77', 59000, 57000, true]);
-    // not payable yet; Accounts cannot approve it; Management sends it back, then approves it from the link
+    assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101', billAmount: 59000, note: 'Pump charges extra' } })).error, /bill date/);
+    // Purchase enters the bill (11 Dec 2026): it goes straight to Management for approval
+    const ck = await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101', billAmount: 59000, billDate: today, gst: 9000, scan: JPEG, note: 'Pump charges extra' } });
+    assert.equal(ck.status, 200, ck.error);
+    assert.deepEqual([ck.doc.status, ck.doc.bill.team, ck.doc.bill.vendor, ck.doc.bill.poNo, ck.doc.bill.amount, ck.doc.bill.expect, ck.doc.bill.over], ['bill_approval', 'purchase', 'Plant Z', 'PO-77', 59000, 57000, true]);
+    // not payable yet; Accounts cannot approve it; Management sends it back to Purchase, then approves it from the link with a date to pay
     assert.equal((await P(acc, { op: 'bill_ok', id: pr.id, data: {} })).status, 403);
+    assert.equal((await P(acc, { op: 'accounts_ok', id: pr.id, data: {} })).status, 409);
     const back = await P(sameer, { op: 'bill_back', id: pr.id, data: { note: 'Pay for 9.5 m³ only' } });
-    assert.equal(back.status, 200, back.error); assert.equal(back.doc.status, 'with_accounts');
-    await P(acc, { op: 'bill_enter', id: pr.id, data: { billNo: 'Z-101', billDate: today, amount: 57000 } });
-    const r = await require('../lib/portal/purchase-api').decideById(pr.id, 'sameer', true, '', 'from the approval link');
-    assert.equal(r.ok, true, r.error); assert.equal(r.state, 'accounts_ok');
+    assert.equal(back.status, 200, back.error); assert.equal(back.doc.status, 'received');
+    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101', billAmount: 57000, billDate: today } });
+    const r = await require('../lib/portal/purchase-api').decideById(pr.id, 'sameer', true, '', 'from the approval link', '2026-12-18');
+    assert.equal(r.ok, true, r.error); assert.deepEqual([r.state, r.payOn], ['accounts_ok', '2026-12-18']);
     const bills = await require('../lib/book').run('signature', () => require('../lib/accounts').approvedBills());
     const b = bills.find((x) => x.id === pr.id);
-    assert.deepEqual([b.vendor, b.billNo, b.poNo, b.amount], ['Plant Z', 'Z-101', 'PO-77', 57000]);
+    assert.deepEqual([b.vendor, b.billNo, b.poNo, b.amount, b.payOn], ['Plant Z', 'Z-101', 'PO-77', 57000, '2026-12-18']);
     // site logins never see the bill; the approver's link opens the scan
     const sv = (await P(siteeng)).orders[pr.id]; assert.ok(!sv.bill && !sv.accounts);
     const tok = await require('../lib/staff-alerts').token(pr.id, 'sameer');
