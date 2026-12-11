@@ -268,6 +268,11 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     const cx = await P(buyer1, { op: 'cancel', id: b.id, data: { reason: 'Found a cheaper price', note: 'Plant L quoted less' } });
     assert.equal(cx.status, 200, cx.error); assert.deepEqual([cx.doc.status, cx.doc.cancelled.reason], ['cancelled', 'Found a cheaper price']);
     assert.notEqual((await P(buyer1, { op: 'cancel', id: a.id, data: { reason: 'Not required' } })).status, 200);
+    // a site request not needed: the purchase head cancels it before ordering, with the reason
+    const c = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M30', qty: 2 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
+    assert.match((await P(buyer1, { op: 'cancel', id: c.id, data: {} })).error, /Choose why/);
+    const cc = await P(buyer1, { op: 'cancel', id: c.id, data: { reason: 'Not required' } });
+    assert.equal(cc.status, 200, cc.error); assert.deepEqual([cc.doc.status, cc.doc.cancelled.reason], ['cancelled', 'Not required']);
   });
 
   await step('The site corrects a receipt (wrong challan) until Purchase checks the bill', async () => {

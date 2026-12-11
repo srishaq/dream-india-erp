@@ -402,7 +402,7 @@ function showOrder(id, okMsg) {
   const o = D.orders[id]; if (!o) return;
   const c = D.can, canCancel = ['pending_approval', 'requested'].includes(o.status) && (c.cancelAny || (o.requestedBy === D.me.username && c.request));
   // an order already placed (nothing received against it) can be cancelled by Purchase or Management, with the reason
-  const canCancelOrder = (o.status === 'ordered' || (o.status === 'received' && !(+(o.receipt || {}).qty > 0))) && (c.order || c.cancelAny);
+  const canCancelOrder = (o.status === 'ordered' || (o.status === 'received' && !(+(o.receipt || {}).qty > 0)) || (['pending_approval', 'requested'].includes(o.status) && c.order)) && (c.order || c.cancelAny);
   const kv = (l, v) => v === '' || v == null ? '' : `<div><small>${l}</small>${v}</div>`;
   open(`<div class="top"><div><h3>${esc(o.no)} · ${esc(o.material)} ${esc(o.spec)}</h3><div style="margin-top:6px"><span class="st ${o.status}">${LABEL[o.status]}</span> ${flags(o)}</div></div><button class="x" data-close aria-label="Close">×</button></div>
   ${okMsg ? `<p class="ok" style="margin:0">${esc(okMsg)}</p>` : ''}
@@ -422,11 +422,11 @@ function showOrder(id, okMsg) {
     <label class="field">Date received<input data-r="date" type="date" value="${esc(o.receipt.date || '')}"></label>
     <label class="field wide">What was wrong<input data-r="note" placeholder="e.g. typed the challan numbers of another order" autocomplete="off"></label></div>
     <div class="acts"><button type="button" class="btn go" id="rcGo">Save the correction</button></div></details>` : ''}
-  ${canCancelOrder ? `<details class="box" style="margin-top:8px"><summary style="cursor:pointer"><b>Cancel this order</b></summary>
+  ${canCancelOrder ? `<details class="box" style="margin-top:8px"><summary style="cursor:pointer"><b>${['pending_approval', 'requested'].includes(o.status) ? 'Cancel this request' : 'Cancel this order'}</b></summary>
     <div class="form"><label class="field">Reason<select id="cxR"><option value="">Choose…</option>${['Not required', 'Vendor delay', 'Found a cheaper price', 'No supply', 'Other'].map((x) => `<option>${x}</option>`).join('')}</select></label>
     <label class="field wide">Note<input id="cxN" placeholder="Optional (needed for Other)" autocomplete="off"></label></div>
-    <div class="acts"><button type="button" class="btn warn" id="cxGo">Cancel the order</button></div></details>` : ''}
-  ${canCancel || D.me.role === 'admin' ? `<div class="acts">${canCancel ? '<button class="btn warn small" data-op="cancel">Cancel this request</button>' : ''}${D.me.role === 'admin' ? '<button class="btn warn small" data-del>Delete (test entries)</button>' : ''}</div>` : ''}<p class="err"></p>`);
+    <div class="acts"><button type="button" class="btn warn" id="cxGo">${['pending_approval', 'requested'].includes(o.status) ? 'Cancel the request' : 'Cancel the order'}</button></div></details>` : ''}
+  ${(canCancel && !canCancelOrder) || D.me.role === 'admin' ? `<div class="acts">${canCancel && !canCancelOrder ? '<button class="btn warn small" data-op="cancel">Cancel this request</button>' : ''}${D.me.role === 'admin' ? '<button class="btn warn small" data-del>Delete (test entries)</button>' : ''}</div>` : ''}<p class="err"></p>`);
   const del = $('#sheet [data-del]');
   if (del) del.addEventListener('click', async () => {
     if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Click again to delete permanently'; return; }
@@ -498,7 +498,7 @@ function showOrder(id, okMsg) {
   if ($('#cxGo')) $('#cxGo').addEventListener('click', () => {
     const reason = $('#cxR').value; if (!reason) { $('#cxR').focus(); return; }
     if (!confirm(`Cancel ${o.no}${o.order ? ` (${o.order.vendor}, ${o.order.qty} ${o.unit})` : ''}? Reason: ${reason}`)) return;
-    act({ op: 'cancel', id: o.id, data: { reason, note: $('#cxN').value } }, 'Order cancelled.');
+    act({ op: 'cancel', id: o.id, data: { reason, note: $('#cxN').value } }, ['pending_approval', 'requested'].includes(o.status) ? 'Request cancelled.' : 'Order cancelled.');
   });
   $$('#sheet [data-op]').forEach((b) => b.addEventListener('click', () => {
     const op = b.dataset.op, data = {};
