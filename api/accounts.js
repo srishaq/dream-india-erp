@@ -317,6 +317,15 @@ module.exports = route({
       if (b.start != null) { if (b.start && !/^\d{4}-\d{2}-\d{2}$/.test(b.start)) throw fail(400, 'Choose the start date.'); await TF.save({ ...(await TF.settings()), start: b.start || null }); }
       if (b.ledgerMap && typeof b.ledgerMap === 'object') { const m = {}; for (const [k, v] of Object.entries(b.ledgerMap).slice(0, 2000)) { const t = str(v, 150); if (t && t !== k) m[str(k, 150)] = t; } await TF.save({ ...(await TF.settings()), ledgerMap: m }); }
       if (b.company != null) { const c = str(b.company, 120); if (!c) throw fail(400, 'Type the company name exactly as it is in Tally.'); await TF.save({ ...(await TF.settings()), company: c }); }
+      // put back the key an add-on already on the server carries (its hash, worked out where the file is; the key
+      // itself is never sent): Admin only
+      if (b.keyHash) {
+        if (u.role !== 'admin') throw fail(403, 'Only the Admin can do this.');
+        if (!/^[0-9a-f]{64}$/.test(String(b.keyHash))) throw fail(400, 'Not a key fingerprint.');
+        await TF.save({ ...(await TF.settings()), hash: String(b.keyHash), madeBy: u.name, madeAt: new Date().toISOString() });
+        await audit.record(db.q, { user: u, action: 'tally-key', entity: 'settings', entityId: 'tally_feed', note: 'Tally link key set back to the one in the add-on on the Tally server' });
+        return res.json({ ok: true, status: await TF.status() });
+      }
       let key = null;
       // the add-on with a new key in it, fetched once by a short-lived link (so the key is never shown on screen):
       // the link is good for 15 minutes and for one download
