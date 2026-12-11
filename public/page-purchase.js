@@ -192,8 +192,8 @@ async function act(payload, okMsg) {
     if (r.split) { r.split.forEach((x) => (D.orders[x.id] = x)); okMsg = `Ordered from ${r.split.length} vendors, one order each: ${r.split.map((x) => `${x.no} (${x.order.vendor})`).join(', ')}. The site confirms each delivery and Accounts pays each bill separately.`; }
     if (r.balance && payload.op === 'bill_check') {
       r.balance.forEach((x) => (D.orders[x.id] = x));
-      const bills = [r.doc, ...r.balance.filter((x) => x.status === 'with_accounts')], rest = r.balance.filter((x) => x.status === 'ordered');
-      okMsg = `Verified. ${bills.length > 1 ? `${bills.length} bills, each now its own entry with Accounts: ${bills.map((x) => `${x.no} (${x.order.vendor})`).join(', ')}.` : 'Hand the physical bill to Accounts.'}${rest.length ? ` Still to come: ${rest.map((x) => `${x.no}, ${x.qty} ${x.unit || ''}`).join('; ')} (awaiting delivery).` : ''} Hand the physical bills to Accounts.`;
+      const bills = [r.doc, ...r.balance.filter((x) => x.status === 'with_accounts')], rest = r.balance.filter((x) => x.status === 'ordered'), later = r.balance.filter((x) => x.status === 'received');
+      okMsg = `Verified. ${bills.length > 1 ? `${bills.length} bills, each now its own entry with Accounts: ${bills.map((x) => `${x.no} (${x.order.vendor})`).join(', ')}.` : 'Hand the physical bill to Accounts.'}${rest.length ? ` Still to come: ${rest.map((x) => `${x.no}, ${x.qty} ${x.unit || ''}`).join('; ')} (awaiting delivery).` : ''}${later.length ? ` Bill still to come: ${later.map((x) => `${x.no}, ${x.qty} ${x.unit || ''}`).join('; ')}.` : ''} Hand the physical bills to Accounts.`;
     } else if (r.balance) { r.balance.forEach((x) => (D.orders[x.id] = x)); okMsg = `${okMsg || 'Order and bill saved.'} The rest, ${r.balance.map((x) => `${x.no}: ${(x.items || []).map((i) => `${i.spec} ${i.qty} ${x.unit || ''}`).join(', ')}`).join('; ')}, stays approved and waiting for an order.`; }
     render(); showOrder(r.doc.id, okMsg);
   } catch (e) { if (err) err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); }
@@ -355,6 +355,7 @@ function actionBox(o) {
     <p class="note" style="margin:8px 0 4px"><b>One line per bill.</b> Material came from more than one vendor, or in more than one bill? Add a line for each: each bill goes to Accounts as its own entry.</p>
     <div class="items" id="bills">${billRow(o, { vendor: o.order.vendor, qty: o.receipt.qty, billNo: o.order.billNo || '', challan: o.receipt.challan })}</div>
     <div class="acts" style="justify-content:flex-start;margin:4px 0"><button type="button" class="btn" id="addBill">+ Add a bill from another vendor</button></div>
+    <label style="display:flex;gap:6px;align-items:center;margin:2px 0 6px"><input type="checkbox" id="billLater"> The rest of the bill comes later (delivered, bill not received yet)</label>
     <div class="form"><label class="field">Still to come (not delivered yet), ${u}<input id="pend" inputmode="decimal" value="${Math.max(0, Math.round(((+o.order.qty || 0) - (+o.receipt.qty || 0)) * 1000) / 1000) || ''}" placeholder="0"></label>
     <label class="field wide">Note<textarea name="note" placeholder="Needed if the bills do not match what was received or the PO"></textarea></label></div>
     <p class="note" id="billSum" style="margin:0"></p>`}<p class="err"></p>
@@ -395,6 +396,8 @@ function billRow(o, b) {
 function showOrder(id, okMsg) {
   const o = D.orders[id]; if (!o) return;
   const c = D.can, canCancel = ['pending_approval', 'requested'].includes(o.status) && (c.cancelAny || (o.requestedBy === D.me.username && c.request));
+  // an order already placed (nothing received against it) can be cancelled by Purchase or Management, with the reason
+  const canCancelOrder = (o.status === 'ordered' || (o.status === 'received' && !(+(o.receipt || {}).qty > 0))) && (c.order || c.cancelAny);
   const kv = (l, v) => v === '' || v == null ? '' : `<div><small>${l}</small>${v}</div>`;
   open(`<div class="top"><div><h3>${esc(o.no)} · ${esc(o.material)} ${esc(o.spec)}</h3><div style="margin-top:6px"><span class="st ${o.status}">${LABEL[o.status]}</span> ${flags(o)}</div></div><button class="x" data-close aria-label="Close">×</button></div>
   ${okMsg ? `<p class="ok" style="margin:0">${esc(okMsg)}</p>` : ''}
@@ -408,6 +411,10 @@ function showOrder(id, okMsg) {
   ${o.status === 'received' && D.can.accounts || o.status === 'pending_approval' && D.can.approve ? '' : itemTable(o)}
   ${actionBox(o)}
   <div><h4 style="margin:0 0 8px;font-size:15px">History</h4><ol class="tl">${(o.history || []).map((h) => `<li><time>${when(h.at)}</time><span><b>${esc(h.did)}</b> · ${who(h.by)}${h.note ? `<br><span class="note">${esc(h.note)}</span>` : ''}</span></li>`).join('')}</ol></div>
+  ${canCancelOrder ? `<details class="box" style="margin-top:8px"><summary style="cursor:pointer"><b>Cancel this order</b></summary>
+    <div class="form"><label class="field">Reason<select id="cxR"><option value="">Choose…</option>${['Not required', 'Vendor delay', 'Found a cheaper price', 'No supply', 'Other'].map((x) => `<option>${x}</option>`).join('')}</select></label>
+    <label class="field wide">Note<input id="cxN" placeholder="Optional (needed for Other)" autocomplete="off"></label></div>
+    <div class="acts"><button type="button" class="btn warn" id="cxGo">Cancel the order</button></div></details>` : ''}
   ${canCancel || D.me.role === 'admin' ? `<div class="acts">${canCancel ? '<button class="btn warn small" data-op="cancel">Cancel this request</button>' : ''}${D.me.role === 'admin' ? '<button class="btn warn small" data-del>Delete (test entries)</button>' : ''}</div>` : ''}<p class="err"></p>`);
   const del = $('#sheet [data-del]');
   if (del) del.addEventListener('click', async () => {
@@ -473,6 +480,11 @@ function showOrder(id, okMsg) {
     bl.addEventListener('click', (e) => { const b = e.target.closest('[data-rmbill]'); if (b && $$('#sheet [data-bill]').length > 1) { b.closest('[data-bill]').remove(); sumUp(); } });
     bl.addEventListener('input', sumUp); if ($('#pend')) $('#pend').addEventListener('input', sumUp); sumUp();
   }
+  if ($('#cxGo')) $('#cxGo').addEventListener('click', () => {
+    const reason = $('#cxR').value; if (!reason) { $('#cxR').focus(); return; }
+    if (!confirm(`Cancel ${o.no}${o.order ? ` (${o.order.vendor}, ${o.order.qty} ${o.unit})` : ''}? Reason: ${reason}`)) return;
+    act({ op: 'cancel', id: o.id, data: { reason, note: $('#cxN').value } }, 'Order cancelled.');
+  });
   $$('#sheet [data-op]').forEach((b) => b.addEventListener('click', () => {
     const op = b.dataset.op, data = {};
     $$('#sheet .box [name]').forEach((el) => (data[el.name] = el.value));
@@ -483,8 +495,9 @@ function showOrder(id, okMsg) {
     if (op === 'bill_check' && $$('#sheet [data-bill]').length) {
       data.bills = $$('#sheet [data-bill]').map((r) => { const x = {}; r.querySelectorAll('[data-b]').forEach((el) => (x[el.dataset.b] = el.value.replace(/,/g, '').trim())); return x; });
       data.pending = ($('#pend') && $('#pend').value.replace(/,/g, '').trim()) || '';
+      if ($('#billLater') && $('#billLater').checked) data.billLater = true;
       // one bill from the ordered vendor for all of it: the plain check, as before
-      if (data.bills.length === 1 && !(+data.pending > 0) && data.bills[0].vendor.toLowerCase() === String(o.order.vendor || '').toLowerCase()) { data.billNo = data.bills[0].billNo; data.billAmount = data.bills[0].amount; delete data.bills; }
+      if (data.bills.length === 1 && !(+data.pending > 0) && !data.billLater && data.bills[0].vendor.toLowerCase() === String(o.order.vendor || '').toLowerCase()) { data.billNo = data.bills[0].billNo; data.billAmount = data.bills[0].amount; delete data.bills; }
     }
     if (op === 'order' && data.items) {
       if (data.items.length > new Set(data.items.map((x) => x.spec)).size) { data.parts = data.items; delete data.items; }

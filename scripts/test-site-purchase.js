@@ -251,6 +251,25 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal(one.status, 200, one.error); assert.ok(!one.balance);
   });
 
+  await step('Delivered 8, bill for 4 so far: the rest waits for its bill; an order placed can be cancelled with a reason (11 Dec 2026)', async () => {
+    const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
+    const mk = async (qty) => { const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M30', qty }], line, wing: g.wings[line.split('|')[0]][0] } })).doc; await P(sameer, { op: 'approve', id: pr.id, data: {} }); await P(buyer1, { op: 'order', id: pr.id, data: { qty, rate: 6000, vendor: 'Plant K' } }); return pr; };
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const a = await mk(8);
+    await P(siteeng, { op: 'receive', id: a.id, data: { qty: 8, challan: 'DC-8', date: today } });
+    const r = await P(buyer1, { op: 'bill_check', id: a.id, data: { bills: [{ vendor: 'Plant K', qty: 4, billNo: 'K-1', amount: 24000 }], billLater: true } });
+    assert.equal(r.status, 200, r.error);
+    assert.deepEqual([r.doc.qty, r.doc.status, r.balance.length, r.balance[0].status, r.balance[0].qty, r.balance[0].receipt.qty], [4, 'with_accounts', 1, 'received', 4, 4]);
+    // cancelling: not before ordering this way, and not once something was received
+    const b = await mk(5);
+    assert.equal((await P(siteeng, { op: 'cancel', id: b.id, data: { reason: 'Vendor delay' } })).status, 403);
+    assert.match((await P(buyer1, { op: 'cancel', id: b.id, data: {} })).error, /Choose why/);
+    assert.match((await P(buyer1, { op: 'cancel', id: b.id, data: { reason: 'Other' } })).error, /Say why/);
+    const cx = await P(buyer1, { op: 'cancel', id: b.id, data: { reason: 'Found a cheaper price', note: 'Plant L quoted less' } });
+    assert.equal(cx.status, 200, cx.error); assert.deepEqual([cx.doc.status, cx.doc.cancelled.reason], ['cancelled', 'Found a cheaper price']);
+    assert.notEqual((await P(buyer1, { op: 'cancel', id: a.id, data: { reason: 'Not required' } })).status, 200);
+  });
+
   await step('The bill: ordered without a bill, the site signs it, Purchase checks it, Accounts enter it, Management approves it, then it can be paid', async () => {
     const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
     const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M20', qty: 10 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
