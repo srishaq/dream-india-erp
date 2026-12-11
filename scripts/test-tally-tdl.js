@@ -64,6 +64,18 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.ok((await db.one("select tally_at from acc_receipts where ref_id = 'BS90001'")).tally_at);
       assert.ok(!/BS90001/.test((await tally(`what=feed&key=${key}`)).text), 'sent once');
     });
+    await step('a bounced cheque goes as Tally books it: the receipt, and its return as a payment to the buyer (12 Dec 2026)', async () => {
+      await db.q(`insert into acc_receipts (book, ref_id, txn_date, bank, amount, unit_no, payer_name, head, source, imported, cheque_status, bounced_by) values
+        ('signature', 'BS90002', '2026-12-06', 'Prime HDFC (8650)', 40000, 'B-1301', 'CHQ ANIS', 'Receipts From Customers', 'Bank statement auto', false, 'Bounced', 'BP90002'),
+        ('signature', 'BS90003', '2026-12-06', 'Prime HDFC (8650)', 7000, 'B-1301', 'CHQ ANIS', 'Receipts From Customers', 'Bank statement auto', false, 'Not found on statement', null)`);
+      await db.q(`insert into acc_payments (book, ref_id, txn_date, bank, amount, unit_no, payee, head, source, imported, bounce_of) values
+        ('signature', 'BP90002', '2026-12-08', 'Prime HDFC (8650)', 40000, 'B-1301', 'CHQ RETN ANIS', 'Cheque returned (bounce)', 'Bank statement auto', false, 'BS90002')`);
+      const f = (await tally(`what=feed&key=${key}`)).text;
+      const v = (id) => (f.match(new RegExp(`<VOUCHER><ID>${id}</ID>[\\s\\S]*?</VOUCHER>`)) || [''])[0];
+      assert.match(v('BS90002'), /<VTYPE>Receipt<\/VTYPE>/); assert.match(v('BS90002'), /<CANCEL>No<\/CANCEL>/); assert.match(v('BS90002'), /<LEDGER>B-1301-Anis Mohammed Shaikh<\/LEDGER>/);
+      assert.match(v('BP90002'), /<VTYPE>Payment<\/VTYPE>/); assert.match(v('BP90002'), /<LEDGER>B-1301-Anis Mohammed Shaikh<\/LEDGER>/); assert.match(v('BP90002'), /CHEQUE RETURN of BS90002/);
+      assert.ok(!/BS90003/.test(f), 'a cheque never seen on the statement and not in Tally is not sent');
+    });
     await step('bills entered in the ERP go as Purchase vouchers once Tally has every ledger; PDC invoices become bills, held', async () => {
       // Tally's ledgers, as its own bills and journals show them (synthetic names)
       await db.q(`insert into acc_vendor_bills (book, tally_key, party, bill_date, vch_type, vch_no, inv_no, expense, taxable, gst, total, tds, net) values
