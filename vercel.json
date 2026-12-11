@@ -1,6 +1,12 @@
 {
   "cleanUrls": true,
   "functions": {
+    "api/cron.js": {
+      "maxDuration": 800
+    },
+    "api/backup.js": {
+      "maxDuration": 800
+    },
     "api/*.js": {
       "maxDuration": 300
     }
