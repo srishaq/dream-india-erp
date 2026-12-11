@@ -284,6 +284,29 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'X', note: 'x' } })).status, 409);
   });
 
+  await step('Sameer replies just "Approved" on WhatsApp: the last request or bill sent to him is approved (11 Dec 2026)', async () => {
+    const SA = require('../lib/staff-alerts'), kv = require('../lib/portal/kv');
+    const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
+    const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M50', qty: 3 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
+    await kv.hset('wa:lastApproval', '9800000002', { id: pr.id, no: pr.no, at: new Date().toISOString() });
+    assert.equal(await SA.handleReply('919800000009', 'Approved'), null, 'not from another mobile with nothing sent to it');
+    const r = await SA.handleReply('919800000002', 'Approved');
+    assert.ok(r && r.handled, JSON.stringify(r));
+    assert.equal((await kv.hget('po:orders', pr.id)).status, 'requested');
+    // a bill: "Approved 15/12" sets the day to pay
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    await P(buyer1, { op: 'order', id: pr.id, data: { qty: 3, rate: 6000, vendor: 'Plant W' } });
+    await P(siteeng, { op: 'receive', id: pr.id, data: { qty: 3, challan: 'W-1', date: today } });
+    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'W-9', billAmount: 18000, billDate: today } });
+    await kv.hset('wa:lastApproval', '9800000002', { id: pr.id, no: pr.no, at: new Date().toISOString() });
+    await SA.handleReply('919800000002', 'Approved 15/12');
+    const o = await kv.hget('po:orders', pr.id);
+    assert.equal(o.status, 'accounts_ok'); assert.match(o.accounts.payOn, /-12-15$/);
+    // the test message
+    await kv.hset('wa:lastApproval', '9800000002', { test: true, no: 'TEST', at: new Date().toISOString() });
+    assert.match((await SA.handleReply('919800000002', 'Approved')).reply, /Test received/);
+  });
+
   await step('The bill: ordered without a bill, the site signs it, Purchase checks it, Accounts enter it, Management approves it, then it can be paid', async () => {
     const g = await P(siteeng), line = g.budget.lines.find((l) => l.rmc > 0).key;
     const pr = (await P(siteeng, { op: 'request', data: { material: 'RMC', items: [{ spec: 'M20', qty: 10 }], line, wing: g.wings[line.split('|')[0]][0] } })).doc;
