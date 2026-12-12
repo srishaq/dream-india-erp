@@ -311,6 +311,21 @@ module.exports = route({
       });
       return res.json({ ok: true });
     }
+    // What went to Tally from the ERP and under which ledger name, and whether Tally is known to have that ledger
+    // (a name seen in Tally's own vouchers). One Tally didn't know went to "ERP Suspense" (12 Dec 2026). Admin / Head Accounts.
+    if (b.action === 'tally-sent') {
+      if (!has(u, 'accounts.manage') && u.role !== 'admin') throw fail(403, 'Only Head Accounts or the Admin.');
+      const TF = require('../lib/tally-feed'), T = require('../lib/tally-tdl');
+      const all = await TF.rows({ from: '2000-01-01', to: '2100-01-01', all: true });
+      const sent = all.filter((v) => v.tally_pulled_at || v.tally_at);
+      const list = await T.ledgerFor(TF.mapped(sent, (await TF.settings()).ledgerMap));
+      const known = new Set((await db.q(`select distinct payer_name as n from acc_receipts where book = $1 and source = 'Tally' and coalesce(payer_name, '') <> ''
+          union select distinct payee from acc_payments where book = $1 and source = 'Tally' and coalesce(payee, '') <> ''
+          union select distinct ledger from acc_journals where book = $1 and coalesce(ledger, '') <> ''
+          union select distinct bank from acc_receipts where book = $1 and source = 'Tally'`, [require('../lib/book').cur()])).map((r) => r.n));
+      return res.json({ rows: list.map((v) => ({ id: v.ref_id, type: v.vtype, date: String(v.txn_date).slice(0, 10), amount: Number(v.amount), unit: v.unit_no, party: v.party, head: v.head || null, ledger: v.ledger, bank: v.bank,
+        knownLedger: known.has(v.ledger), knownBank: known.has(v.bank), pulled: v.tally_pulled_at, acked: v.tally_at, bounced: v.bounced_by || v.bounce_of || null })) });
+    }
     if (b.action === 'tally-link') {
       if (!has(u, 'accounts.manage') && u.role !== 'admin') throw fail(403, 'Only Head Accounts or the Admin sets up the Tally link.');
       const TF = require('../lib/tally-feed');
