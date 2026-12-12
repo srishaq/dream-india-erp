@@ -323,7 +323,8 @@ module.exports = route({
           union select distinct payee from acc_payments where book = $1 and source = 'Tally' and coalesce(payee, '') <> ''
           union select distinct ledger from acc_journals where book = $1 and coalesce(ledger, '') <> ''
           union select distinct bank from acc_receipts where book = $1 and source = 'Tally'`, [require('../lib/book').cur()])).map((r) => r.n));
-      return res.json({ rows: list.map((v) => ({ id: v.ref_id, type: v.vtype, date: String(v.txn_date).slice(0, 10), amount: Number(v.amount), unit: v.unit_no, party: v.party, head: v.head || null, ledger: v.ledger, bank: v.bank,
+      const tn = await T.tallyNames(), inSusp = new Set((tn.suspense || []).map((x) => x.vno));
+      return res.json({ tallyNames: (tn.names || []).length, namesAt: tn.at || null, suspense: tn.suspense || [], rows: list.map((v) => ({ inSuspense: inSusp.has(v.ref_id), id: v.ref_id, type: v.vtype, date: String(v.txn_date).slice(0, 10), amount: Number(v.amount), unit: v.unit_no, party: v.party, head: v.head || null, ledger: v.ledger, bank: v.bank,
         knownLedger: known.has(v.ledger), knownBank: known.has(v.bank), pulled: v.tally_pulled_at, acked: v.tally_at, bounced: v.bounced_by || v.bounce_of || null })) });
     }
     if (b.action === 'tally-link') {

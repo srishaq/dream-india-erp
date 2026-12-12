@@ -72,6 +72,8 @@ module.exports = route({
 async function post(q, body, res, note) {
   {
     if (q.what === 'daybook') {
+      const cap = await T.captureLedgers(body).catch((e) => ({ error: e.message })); // Tally's own ledger names, every time
+      await note({ ledgers: cap });
       const from = T.dateOf(q.from), to = T.dateOf(q.to);
       if (!from || !to || from > to) throw fail(400, 'The period is missing.');
       // the ERP is the master from the start date: only Tally's vouchers dated before it line the ERP up
