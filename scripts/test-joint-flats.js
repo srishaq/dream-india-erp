@@ -89,8 +89,11 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       await db.q("insert into plan_stages (plan_id, seq, name, pct, construction_linked) values ($1, 1, 'On booking', 10, false) on conflict do nothing", [plan2.plan_id]).catch(() => {});
       for (const no of ['A-802', 'A-803']) await db.q("insert into demands (booking_id, stage_name, pct, amount, gst, demand_date, due_date, status) select id, 'On booking', 10, agreement_value * 0.1, agreement_value * 0.005, '2026-11-01', '2026-11-15', 'raised' from bookings where id = $1", [bk[no]]);
       const L = require('../lib/letters');
+      await assert.rejects(L.letterData(bk['A-803'], 'Demand Letter', '2026-11-25', await L.settings()), /on hold/);
+      await db.q("insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", ['letters:p' + P.id, { signedFor: 'M/s. TEST BUILDERS' }]);
       const d = await L.letterData(bk['A-803'], 'Demand Letter', '2026-11-25', await L.settings());
       assert.equal(d.letter.unit, 'A-802 + A-803'); assert.equal(d.letter.av, 30000000);
+      // Aspire's letters are held until it has its own letter details (12 Dec 2026)
       const r = await admin('/api/letters', { action: 'prepare', projectId: P.id, letterType: 'Demand Letter', bookingIds: [bk['A-802'], bk['A-803'], bk['A-901']].slice(0, 2) }, 'aspire');
       assert.equal(r.status, 200, r.error); assert.equal(r.letters.length, 1, 'one letter for the pair'); assert.equal(r.letters[0].unit, 'A-802 + A-803');
     });
