@@ -35,7 +35,10 @@ async function attachFiles(u, bookingId, letterIds, receiptIds) {
   const safe = (s) => s.replace(/[^A-Za-z0-9._-]+/g, '_');
   const { buildLetter, buildReceipt } = require('../lib/demand-letter');
   const out = [];
-  for (const l of await db.q('select id, letter_type, figures from demand_letters where booking_id = $1 and id = any($2::int[]) order by letter_date, id', [bookingId, ids(letterIds)]))
+  const ls = await db.q('select id, booking_id, letter_type, figures from demand_letters where booking_id = $1 and id = any($2::int[]) order by letter_date, id', [bookingId, ids(letterIds)]);
+  const stale = await require('../lib/letters').staleLetters(ls);
+  if (stale.size) throw fail(409, 'That letter was made with the wrong letterhead (before 12 Dec 2026). Make the letter again and attach the new one.');
+  for (const l of ls)
     out.push({ filename: safe(`${l.figures.unit}_${l.letter_type}_${l.id}.pdf`), type: 'application/pdf', content: buildLetter(l.figures) });
   const rm = require('../lib/receipt-mail');
   for (const r of await db.q("select id from receipts where booking_id = $1 and status = 'approved' and id = any($2::int[]) order by received_on, id", [bookingId, ids(receiptIds)])) {
