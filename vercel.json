@@ -214,6 +214,26 @@
   ],
   "rewrites": [
     {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/mcp?meta=resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/:path*",
+      "destination": "/api/mcp?meta=resource"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/api/mcp?meta=as"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server/:path*",
+      "destination": "/api/mcp?meta=as"
+    },
+    {
+      "source": "/oauth/mcp/:step(authorize|token|register)",
+      "destination": "/api/mcp?oauth=:step"
+    },
+    {
       "source": "/((?!api/cp-portal|partner\\.css|partner\\.js|icon\\.svg|logo-dark\\.svg|favicon\\.ico).*)",
       "has": [
         {
