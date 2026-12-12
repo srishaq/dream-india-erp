@@ -113,7 +113,8 @@ module.exports = route({
       const banks = (Array.isArray(b.banks) ? b.banks : []).slice(0, 4).map((x) => ({ particulars: str(x.particulars, 60), favouring: str(x.favouring, 80), bank: str(x.bank, 60), accountNo: str(x.accountNo, 30).replace(/\s/g, ''), ifsc: str(x.ifsc, 15).toUpperCase(), branch: str(x.branch, 60) }))
         .filter((x) => x.favouring && x.accountNo);
       const v = { signedFor: str(b.signedFor, 80), company: str(b.company, 80), place: str(b.place, 120), reference: str(b.reference, 240) || '',
-        signatory: str(b.signatory, 80) || null, signatoryTitle: str(b.signatoryTitle, 80) || null, letterhead: LH[b.letterhead] ? b.letterhead : null, banks };
+        signatory: str(b.signatory, 80) || null, signatoryTitle: str(b.signatoryTitle, 80) || null, letterhead: LH[b.letterhead] ? b.letterhead : null, banks,
+        remindFrom: /^\d{4}-\d{2}-\d{2}$/.test(b.remindFrom || '') ? b.remindFrom : null };
       if (!v.signedFor || !v.letterhead || !banks.length) throw fail(400, 'Give the company ("For M/s. …"), the letterhead and at least one bank account.');
       const key = 'letters:p' + pid, before = (await db.one('select value from settings where key = $1', [key]))?.value || null;
       await db.tx(async (t) => {
