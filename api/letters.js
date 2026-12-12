@@ -103,6 +103,25 @@ module.exports = route({
       await audit.record(db.q, { user: u, action: 'whatsapp-test', entity: 'settings', after: { template, to: r.to } });
       return res.json({ ok: true, to: r.to, id: r.id });
     }
+    // A project's own letter details (12 Dec 2026): letterhead, company, reference line and bank accounts. Until a
+    // project other than Dream Signature has these, its letters, reminders and receipts are held.
+    if (b.action === 'project-letter') {
+      if (!has(u, 'users.manage')) throw fail(403, 'Only Admin can set a project\'s letter details.');
+      const pid = intOr(b.projectId); if (!pid || pid === 1) throw fail(400, 'Dream Signature uses the main Letter settings.');
+      const p = await db.one('select id, name from projects where id = $1', [pid]); if (!p) throw fail(404, 'Project not found.');
+      const LH = require('../lib/demand-letter').LH;
+      const banks = (Array.isArray(b.banks) ? b.banks : []).slice(0, 4).map((x) => ({ particulars: str(x.particulars, 60), favouring: str(x.favouring, 80), bank: str(x.bank, 60), accountNo: str(x.accountNo, 30).replace(/\s/g, ''), ifsc: str(x.ifsc, 15).toUpperCase(), branch: str(x.branch, 60) }))
+        .filter((x) => x.favouring && x.accountNo);
+      const v = { signedFor: str(b.signedFor, 80), company: str(b.company, 80), place: str(b.place, 120), reference: str(b.reference, 240) || '',
+        signatory: str(b.signatory, 80) || null, signatoryTitle: str(b.signatoryTitle, 80) || null, letterhead: LH[b.letterhead] ? b.letterhead : null, banks };
+      if (!v.signedFor || !v.letterhead || !banks.length) throw fail(400, 'Give the company ("For M/s. …"), the letterhead and at least one bank account.');
+      const key = 'letters:p' + pid, before = (await db.one('select value from settings where key = $1', [key]))?.value || null;
+      await db.tx(async (t) => {
+        await t.q('insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [key, v]);
+        await audit.record(t.q, { user: u, action: 'update', entity: 'settings', entityId: key, projectId: pid, before, after: v });
+      });
+      return res.json({ ok: true, project: p.name });
+    }
     if (b.action === 'settings') {
       if (!has(u, 'demand.approve') && !has(u, 'accounts.manage')) throw fail(403, 'Only Head CRM, Head Accounts or Admin can change letter settings.');
       const v = { ...set };

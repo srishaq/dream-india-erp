@@ -70,7 +70,7 @@ async function sendEmail(u, b, res) {
   const x = await bm.context(bk.id);
   // Admin may sign an email exactly as approved (12 Dec 2026: the Aspire correction, signed "CRM Team, Dream Aspire"),
   // instead of the sender's own signature
-  const sig = b.signOff && has(u, 'users.manage') ? str(b.signOff, 300) : await bm.signature(u);
+  const sig = b.signOff && has(u, 'users.manage') ? str(b.signOff, 300) : await bm.signature(u, bk.project_id);
   const toAll = [...new Set(x.people.flatMap((p) => emails(p.email)))];
   if (b.preview) return res.json({ people: x.people.map((p) => ({ id: p.id, name: p.name, salutation: p.salutation })), salutations: bm.SALUTATIONS, templates: bm.templates(x), signature: sig,
     to: toAll.map((e) => (has(u, 'buyer.kyc') ? e : e.replace(/^(.).*(@.*)$/, '$1•••$2'))), live: live(), configured: mailer.configured(), unit: x.unit, ...(await attachables(bk.id)) });
