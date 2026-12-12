@@ -10,7 +10,8 @@ const { route, fail } = require('../lib/http');
 
 // the body as Tally posts it (text/xml, or whatever it calls it): the raw text
 async function raw(req) {
-  const b = req.body;
+  let b; try { b = req.body; } catch { b = undefined; } // a body its Content-Type does not fit: read it as it came
+  if (b === undefined && req.readableEnded) return '';
   if (typeof b === 'string') return b;
   if (Buffer.isBuffer(b)) return b.toString('utf8');
   if (b && typeof b === 'object' && Object.keys(b).length) return Object.entries(b).map(([k, v]) => k + (v ? '=' + v : '')).join('&'); // read as a form
@@ -60,6 +61,8 @@ module.exports = route({
   },
   POST: async (req, res) => {
     const q = req.query || {};
+    // every post from Tally is logged on arrival (what, how it is labelled), so a sync that never lands shows why
+    if (await TF.check(q.key)) await TF.noteCall({ what: q.what, arrived: true, type: String(req.headers['content-type'] || '(none)').slice(0, 60), length: req.headers['content-length'] || null }).catch(() => null);
     if (!(await TF.check(q.key))) { await TF.noteCall({ what: q.what, error: 'wrong or missing key' }).catch(() => null); throw fail(401, 'Wrong or missing key.'); }
     const body = await raw(req);
     const note = (extra) => TF.noteCall({ what: q.what, bytes: body.length, type: String(req.headers['content-type'] || '').slice(0, 60), head: body.slice(0, 120), ...extra }).catch(() => null);
