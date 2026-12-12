@@ -50,3 +50,5 @@ module.exports = route({
     return res.json({ rows: all });
   },
 });
+// the same list for the Claude link (lib/mcp-tools.js)
+module.exports.rows = rows;

@@ -13,6 +13,10 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/oauth/canva') { u.pathname = '/api/marketing'; u.searchParams.set('oauth', 'canva'); }
   if (u.pathname === '/oauth/meta') { u.pathname = '/api/marketing'; u.searchParams.set('oauth', 'meta'); }
   if (u.pathname === '/oauth/google') { u.pathname = '/api/custdocs'; u.searchParams.set('oauth', 'callback'); }
+  // the Claude link (api/mcp.js)
+  if (/^\/\.well-known\/oauth-protected-resource(\/|$)/.test(u.pathname)) { u.pathname = '/api/mcp'; u.searchParams.set('meta', 'resource'); }
+  if (/^\/\.well-known\/oauth-authorization-server(\/|$)/.test(u.pathname)) { u.pathname = '/api/mcp'; u.searchParams.set('meta', 'as'); }
+  { const m = u.pathname.match(/^\/oauth\/mcp\/(authorize|token|register)$/); if (m) { u.pathname = '/api/mcp'; u.searchParams.set('oauth', m[1]); } }
   res.status = (c) => ((res.statusCode = c), res);
   res.json = (o) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
   if (routes[u.pathname]) {

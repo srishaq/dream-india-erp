@@ -70,6 +70,16 @@ The person who enters something can never approve it.
 - Approving a draft that has a date and a design schedules it; the publisher posts it at that time.
 - Canva library: `ag_canva_assets`; the cron copies past Instagram photos and videos of the learnFrom accounts into Canva Uploads (needs the asset:read/write scopes).
 
+## Claude link (`/api/mcp`, read only)
+A private link so Claude can answer questions such as "how much is pending from A Wing?" straight from the ERP.
+- Address to add in Claude as a custom connector: `https://erp.dreamindiarealty.com/api/mcp`.
+- Sign-in is OAuth with PKCE. Claude's page asks for the ERP username, password and sign-in code, then an Allow button. Only the owner logins (`rafi`, `ishaq`) may connect; add others with env `MCP_USERS=user1,user2`.
+- Every question runs in a read-only database transaction (`db.readOnly`), so it cannot change anything. No sending, no payments.
+- Tools: projects, collections summary by project and wing, find a flat, overdue flats, demands due, receipts, management summary, ERP job status. Buyer phone, email, PAN and bank numbers are never returned.
+- Limits: 30 questions a minute and 1,500 a day per connection. Every question is logged in `mcp_calls`.
+- Tokens are stored hashed (`mcp_grants`): access 1 hour, refresh 30 days and rotated; a replayed token ends that connection. A password change or "Sign out all devices" ends every Claude connection.
+- Code: `api/mcp.js`, `lib/mcp-auth.js`, `lib/mcp-tools.js`; tests in `scripts/test-mcp.js`.
+
 ## Technology
 - No outside packages. `lib/pg.js` is a small PostgreSQL client (TLS, SCRAM-SHA-256, parameterised queries).
 - Database: Postgres (Neon, added from Vercel → Storage). Its address arrives as `DATABASE_URL`.
