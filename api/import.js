@@ -195,6 +195,27 @@ module.exports = route({
       const out = await db.tx(async (t) => { await t.q("set local statement_timeout = '120s'").catch(() => {}); return T.commit(t, data, { book: 'aspire', user: u, source: used }); });
       return res.json({ ok: true, files: used, filled: out.fills.length, pans: out.pans, tds: out.tds, challansPlaced: out.challansPlaced, lateDeposits: out.lateDeposits, notDeposited: out.notDeposited, summary: out.summary });
     }
+    if (b.action === 'aspire-costsheet-preview' || b.action === 'aspire-costsheet-commit') {
+      const prj = await db.one('select code from projects where id = $1', [projectId]);
+      if (prj?.code !== 'ASPIRE') throw fail(400, 'This import is for Dream Aspire only.');
+      const CS = require('../lib/costsheet-import');
+      let buf, name;
+      if (b.fileB64) { buf = Buffer.from(String(b.fileB64), 'base64'); name = String(b.fileName || 'uploaded workbook').slice(0, 200); }
+      else if (process.env.COSTSHEET_FIXTURE && process.env.VERCEL !== '1') { buf = require('fs').readFileSync(process.env.COSTSHEET_FIXTURE); name = 'cost sheet figures (fixture)'; }
+      else {
+        const drive = require('../lib/drive');
+        const folder = require('../lib/custdocs-import').FOLDER('ASPIRE');
+        const files = (await drive.statementFiles([folder]).catch((e) => { throw fail(400, `Could not open the Aspire CRM documents folder on Drive: ${e.message}.`); }))
+          .filter((f) => /cost\s*sheet\s*figures/i.test(f.name) && !/\.pdf$/i.test(f.name));
+        if (!files.length) throw fail(400, 'No "Cost sheet figures" workbook in the Aspire CRM documents folder.');
+        buf = await drive.download(files[0]); name = `${files[0].name} (Drive, ${String(files[0].modifiedTime).slice(0, 10)})`;
+      }
+      let parsed; try { parsed = CS.parse(require('../lib/xlsx').read(buf)); } catch (e) { throw fail(400, 'The workbook could not be read: ' + e.message); }
+      if (b.action === 'aspire-costsheet-preview') return res.json({ file: name, rows: parsed.rows.length, canSave: require('../lib/changes').isApprover(u), ...(await CS.plan(db.q, parsed, projectId)) });
+      const out = await db.tx((t) => CS.commit(t, parsed, { projectId, user: u, source: name }));
+      const { plan: pl, ...rest } = out;
+      return res.json({ ok: true, file: name, checks: pl.checks, ...rest });
+    }
     if (b.action === 'aspire-contacts-preview' || b.action === 'aspire-contacts-commit') {
       const prj = await db.one('select code from projects where id = $1', [projectId]);
       if (prj?.code !== 'ASPIRE') throw fail(400, 'This import is for Dream Aspire only.');

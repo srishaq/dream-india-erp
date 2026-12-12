@@ -25,7 +25,7 @@ const TYPES = { 'application/pdf': 'PDF', 'image/jpeg': 'JPG', 'image/png': 'PNG
   'application/msword': 'DOC', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'DOCX',
   'application/vnd.ms-excel': 'XLS', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'XLSX' };
 const KINDS = {
-  booking: ['Booking form (signed)', 'Allotment letter (signed)', 'KYC: PAN, Aadhaar, photo', 'Agreement for sale (registered)', 'Index II / registration receipt',
+  booking: ['Booking form (signed)', 'Cost sheet (signed)', 'Allotment letter (signed)', 'KYC: PAN, Aadhaar, photo', 'Agreement for sale (registered)', 'Index II / registration receipt',
     'Stamp duty and registration challans', 'Home loan sanction / bank NOC', 'Payment proof', 'Cancellation or transfer papers', 'Letter to or from the buyer', 'Other'],
   tenant: ['Agreement (signed)', 'KYC: PAN, Aadhaar, photo', 'Rent receipt', 'Eligibility / annexure papers', 'Other'],
   cp: ['CP bill / invoice', 'Agreement with the partner', 'PAN / GST / RERA certificate', 'Payment advice', 'Other'],

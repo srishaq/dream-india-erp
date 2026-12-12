@@ -5180,6 +5180,30 @@
         } catch (e) { alert(e.message); }
         $('#ctRead').disabled = false; $('#ctRead').textContent = 'Check again';
       };
+      // each buyer's agreement value, stamp duty, registration and other charges from their signed cost sheet
+      page.insertAdjacentHTML('afterbegin', `<div class="panel"><h2>Figures from the signed cost sheets</h2><p class="muted">Reads the "Cost sheet figures" workbook in the Aspire CRM documents folder on Drive (one row per flat, taken from each buyer's signed cost sheet). Stamp duty, registration and other charges (payable at possession, with GST) go onto each booking; a different agreement value is changed and the demands already raised are worked out again. Rows marked Check are only listed.</p>
+        <div class="actions"><button id="csRead">Check the cost sheet figures</button></div><div id="csOut"></div></div>`);
+      $('#csRead').onclick = async () => {
+        $('#csRead').disabled = true; $('#csRead').textContent = 'Reading…';
+        try {
+          const p = await api('/api/import', { action: 'aspire-costsheet-preview', projectId: proj });
+          const rs = (n) => n == null ? '–' : '₹' + Math.round(n).toLocaleString('en-IN');
+          const lbl = { stamp_duty: 'stamp duty', registration_fee: 'registration', dev_charges: 'other charges' };
+          $('#csOut').innerHTML = `<p class="small muted">${esc(p.file)}: ${p.rows} flats on the sheet, ${p.bookings} bookings in the ERP; ${p.same} already match.</p>
+            <div class="kpis">${kpi(p.avChanges.length, 'agreement values to change')}${kpi(p.changes.length, 'bookings to fill')}${kpi(p.checks.length, 'to check by hand')}${kpi(p.notBooked.length, 'not booked in the ERP')}</div>
+            <h3>Agreement values that change (${p.avChanges.length})</h3><table class="tbl small"><tr><th>Flat</th><th>ERP now</th><th>Cost sheet</th><th>Difference</th></tr>${p.avChanges.map((a) => `<tr><td>${esc(a.unit)}</td><td>${rs(a.from)}</td><td>${rs(a.to)}</td><td>${rs(a.to - a.from)}</td></tr>`).join('')}</table>
+            <h3>Stamp duty, registration and other charges (${p.changes.length})</h3>${li(p.changes.map((c) => `${esc(c.unit)}: ${Object.entries(c.set).map(([k, v]) => `${lbl[k]} ${rs(c.before[k])} → ${rs(v)}`).join(', ')}`))}
+            <h3>To check by hand (not changed)</h3>${li(p.checks.map((c) => `${esc(c.unit || c.flat)}: ${esc(c.note)}${c.sheetAv != null ? ` (ERP ${rs(c.erpAv)}, sheet ${rs(c.sheetAv)})` : ''}`).concat(p.issues.map((i) => `${esc(i.flat)}: ${esc(i.note)}`)))}
+            <h3>On the sheet but not booked in the ERP</h3><p class="small">${esc(p.notBooked.join(', ') || 'none')}</p><h3>Booked in the ERP with no cost sheet</h3><p class="small">${esc(p.noSheet.join(', ') || 'none')}</p>
+            ${p.canSave ? `<div class="actions"><button id="csGo">Save the cost sheet figures</button></div>` : '<p class="muted">Only the Chairman or Sameer can save these (they change agreement values).</p>'}`;
+          if ($('#csGo')) $('#csGo').onclick = async () => {
+            if (!$('#csGo').dataset.sure) { $('#csGo').dataset.sure = 1; $('#csGo').textContent = `Click again to change ${p.avChanges.length} agreement values and fill ${p.changes.length} bookings`; return; }
+            $('#csGo').disabled = true; $('#csGo').textContent = 'Saving…';
+            try { const r = await api('/api/import', { action: 'aspire-costsheet-commit', projectId: proj }); toast(`Saved: ${r.avDone} agreement values, ${r.updated} bookings filled, ${r.demandsRedone} demands worked out again.`); $('#csGo').textContent = 'Done'; } catch (e) { alert(e.message); $('#csGo').disabled = false; }
+          };
+        } catch (e) { alert(e.message); }
+        $('#csRead').disabled = false; $('#csRead').textContent = 'Check again';
+      };
       // TDS: PAN, section and TDS onto the payments, and each payment's challan, from Accounts' TDS working and challan summary
       page.insertAdjacentHTML('afterbegin', `<div class="panel"><h2>TDS from the TDS working and challan summary</h2><p class="muted">Reads the newest "TDS Working" and "TDS Challan Summary" sheets in Drive (01 – Accounts (Aspire)): each TDS row goes onto the payment that paid it (PAN, section, TDS), and the challans onto the payments' TDS year by year (challan no. and deposit date). Only empty details are filled.</p>
         <div class="actions"><button id="tdRead">Check the TDS sheets</button></div><div id="tdOut"></div></div>`);
