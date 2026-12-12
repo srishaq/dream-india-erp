@@ -313,8 +313,21 @@ module.exports = route({
     }
     // What went to Tally from the ERP and under which ledger name, and whether Tally is known to have that ledger
     // (a name seen in Tally's own vouchers). One Tally didn't know went to "ERP Suspense" (12 Dec 2026). Admin / Head Accounts.
+    // Tally's ledger list as Excel (Display More Reports > List of Accounts > Export), so the ERP sends Tally's exact
+    // ledger names (12 Dec 2026: the add-on cannot post back from the Tally server)
+    if (b.action === 'tally-ledger-list') {
+      if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
+      const buf = Buffer.from(String(b.file || ''), 'base64');
+      if (!buf.length || buf.length > 15 * 1024 * 1024) throw fail(400, 'Choose the Excel file of Tally\'s ledgers (up to 15 MB).');
+      const sheets = require('../lib/xlsx').read(buf), names = [];
+      for (const sh of sheets) for (const row of sh.rows || []) for (const c of row || []) if (typeof c === 'string' && /[A-Za-z]/.test(c) && c.trim().length >= 2) names.push(c);
+      if (names.length < 5) throw fail(400, 'No ledger names found in that file.');
+      const r = await require('../lib/tally-tdl').addNames(names);
+      await audit.record(db.q, { user: u, action: 'tally-ledgers', entity: 'settings', entityId: 'tally-ledgers', note: `${r.names} names from ${String(b.name || 'Excel').slice(0, 80)}` });
+      return res.json({ ok: true, ...r });
+    }
     if (b.action === 'tally-sent') {
-      if (!has(u, 'accounts.manage') && u.role !== 'admin') throw fail(403, 'Only Head Accounts or the Admin.');
+      if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
       const TF = require('../lib/tally-feed'), T = require('../lib/tally-tdl');
       const all = await TF.rows({ from: '2000-01-01', to: '2100-01-01', all: true });
       const sent = all.filter((v) => v.tally_pulled_at || v.tally_at);
@@ -323,9 +336,9 @@ module.exports = route({
           union select distinct payee from acc_payments where book = $1 and source = 'Tally' and coalesce(payee, '') <> ''
           union select distinct ledger from acc_journals where book = $1 and coalesce(ledger, '') <> ''
           union select distinct bank from acc_receipts where book = $1 and source = 'Tally'`, [require('../lib/book').cur()])).map((r) => r.n));
-      const tn = await T.tallyNames(), inSusp = new Set((tn.suspense || []).map((x) => x.vno));
+      const tn = await T.tallyNames(), tnSet = new Set(tn.names || []), inSusp = new Set((tn.suspense || []).map((x) => x.vno));
       return res.json({ tallyNames: (tn.names || []).length, namesAt: tn.at || null, suspense: tn.suspense || [], rows: list.map((v) => ({ inSuspense: inSusp.has(v.ref_id), id: v.ref_id, type: v.vtype, date: String(v.txn_date).slice(0, 10), amount: Number(v.amount), unit: v.unit_no, party: v.party, head: v.head || null, ledger: v.ledger, bank: v.bank,
-        knownLedger: known.has(v.ledger), knownBank: known.has(v.bank), pulled: v.tally_pulled_at, acked: v.tally_at, bounced: v.bounced_by || v.bounce_of || null })) });
+        knownLedger: (tn.names || []).length ? tnSet.has(v.ledger) : known.has(v.ledger), knownBank: known.has(v.bank), pulled: v.tally_pulled_at, acked: v.tally_at, bounced: v.bounced_by || v.bounce_of || null })) });
     }
     if (b.action === 'tally-link') {
       if (!has(u, 'accounts.manage') && u.role !== 'admin') throw fail(403, 'Only Head Accounts or the Admin sets up the Tally link.');

@@ -5076,6 +5076,9 @@
         <div class="kpis"><div class="kpi"><b>${sum('waiting')}</b><span>waiting to go to Tally</span></div><div class="kpi"><b>${sum('changed')}</b><span>changed after Tally took them</span></div><div class="kpi"><b>${sum('done')}</b><span>in Tally</span></div><div class="kpi ${sum('errors') ? 'bad' : ''}"><b>${sum('errors')}</b><span>Tally could not import</span></div></div>
         <p class="small">${T.lastPull ? 'Tally last fetched ' + fmtDate(T.lastPull.at) + ' (' + T.lastPull.vouchers + ' vouchers).' : 'Tally has not fetched anything yet.'} ${T.lastAck ? 'Last confirmed ' + fmtDate(T.lastAck.at) + ': ' + T.lastAck.ok + ' imported' + (T.lastAck.failed ? ', ' + T.lastAck.failed + ' failed' : '') + '.' : ''}</p>
         ${T.errors.length ? `<p class="small bad-t">${T.errors.map((e) => esc(e.ref_id) + ': ' + esc(String(e.tally_note).replace(/^Tally could not import: /, ''))).join(' · ')}</p>` : ''}
+        <div class="note" style="margin:8px 0"><b>Tally's ledger names</b> <span class="small muted">(so every entry lands on the right ledger, not ERP Suspense)</span><br>
+          <span class="small">In Tally: Display More Reports &gt; List of Accounts &gt; Export (Excel). Upload that file here once, and again when new flats or parties are added.</span>
+          <div class="row" style="grid-template-columns:1fr auto auto;align-items:end;margin-top:6px"><input type="file" id="tlLedFile" accept=".xlsx"><button type="button" id="tlLedUp">Upload ledger list</button><button type="button" class="ghost" id="tlFix">Download: ERP entries in Tally with their right ledger</button></div></div>
         ${can2 ? `<div class="row" style="grid-template-columns:1fr 180px auto auto;align-items:end"><div><label>Company name exactly as in Tally</label><input id="tlCo" value="${esc(T.company)}"></div><div><label>Send entries dated from</label><input type="date" id="tlStart" value="${esc(T.start || '')}"></div><button class="ghost" id="tlSave">Save</button><button id="tlKey">${T.hasKey ? 'Make a new key' : 'Make the key'}</button></div>
           <p class="small muted" style="margin:4px 0 0">${T.hasKey ? 'A key was made by ' + esc(T.keyMadeBy || '') + ' on ' + fmtDate(T.keyMadeAt) + '. Making a new one stops the old one.' : 'No key yet.'}</p>` : ''}
         <details style="margin-top:10px"><summary><b>Ledger names in Tally</b> <span class="small muted">(${T.ledgers.filter((l) => l.tally).length} of ${T.ledgers.length} matched; leave blank where the name is the same in Tally)</span></summary>
@@ -5084,6 +5087,20 @@
         ${shownKey ? `<div class="note" style="margin-top:8px"><b>For the TallyPrime add-on (Tally on the cloud):</b> <button type="button" id="tlTdl">Download the "Sync with ERP" add-on with this key</button><br><span class="small">Put the file in the company's folder on the Tally server and load it once in TallyPrime: F1 Help → TDL &amp; Add-On → F4 Manage Local TDLs. "Sync with ERP" then appears on the Gateway of Tally.</span></div>` : ''}
         ${shownKey ? `<div class="note" style="margin-top:8px"><b>The key (shown only now):</b><br><code style="user-select:all;word-break:break-all">${esc(shownKey)}</code><br><span class="small">Copy it and give it to the Tally IT person directly (not by email to many people). It is not shown again; if it is lost, make a new one.</span></div>` : ''}`;
       if ($('#tlMapSave')) $('#tlMapSave').onclick = async () => { const m = {}; document.querySelectorAll('.tlMap').forEach((i) => { if (i.value.trim()) m[i.dataset.k] = i.value.trim(); }); try { await api('/api/accounts', { action: 'tally-link', ledgerMap: m }); toast('Ledger names saved.'); } catch (e) { alert(e.message); } };
+      if ($('#tlLedUp')) $('#tlLedUp').onclick = async () => {
+        const f = $('#tlLedFile').files[0]; if (!f) return alert('Choose the Excel file exported from Tally first.');
+        const data = await new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(',')[1] || ''); rd.onerror = () => no(new Error('Could not read the file.')); rd.readAsDataURL(f); });
+        try { const r = await api('/api/accounts', { action: 'tally-ledger-list', file: data, name: f.name }); toast(`${r.total} Tally ledger names known now.`); } catch (e) { alert(e.message); }
+      };
+      if ($('#tlFix')) $('#tlFix').onclick = async () => {
+        try {
+          const r = await api('/api/accounts', { action: 'tally-sent' });
+          const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+          const lines = [['Voucher No. (ERP ID)', 'Type', 'Date', 'Amount', 'Flat', 'Ledger it should be in Tally', 'Ledger name known in Tally?'].map(q).join(',')]
+            .concat(r.rows.map((x) => [x.id, x.type, x.date, x.amount, x.unit || '', x.ledger, x.knownLedger ? 'Yes' : 'No: check'].map(q).join(',')));
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })); a.download = 'ERP entries in Tally - right ledgers.csv'; document.body.appendChild(a); a.click(); a.remove();
+        } catch (e) { alert(e.message); }
+      };
       if ($('#tlTdl')) $('#tlTdl').onclick = async () => {
         const t = await (await fetch('/tally/DreamIndia-ERP.tdl', { cache: 'no-store' })).text();
         const f = t.replace(/__KEY__/g, shownKey).replace(/__BASE__/g, location.origin).replace(/__COMPANY__/g, T.company || '').replace(/__MADE__/g, new Date().toLocaleString('en-IN')).replace(/__FROM__/g, (() => { const d = new Date(); return '1-Apr-' + (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1); })());
