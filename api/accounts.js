@@ -317,10 +317,13 @@ module.exports = route({
     // ledger names (12 Dec 2026: the add-on cannot post back from the Tally server)
     if (b.action === 'tally-ledger-list') {
       if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
-      const buf = Buffer.from(String(b.file || ''), 'base64');
-      if (!buf.length || buf.length > 15 * 1024 * 1024) throw fail(400, 'Choose the Excel file of Tally\'s ledgers (up to 15 MB).');
-      const sheets = require('../lib/xlsx').read(buf), names = [];
-      for (const sh of sheets) for (const row of sh.rows || []) for (const c of row || []) if (typeof c === 'string' && /[A-Za-z]/.test(c) && c.trim().length >= 2) names.push(c);
+      const names = [];
+      if (Array.isArray(b.names)) for (const c of b.names.slice(0, 20000)) { if (typeof c === 'string' && /[A-Za-z]/.test(c) && c.trim().length >= 2) names.push(c); } // the same list, already read (Admin)
+      else {
+        const buf = Buffer.from(String(b.file || ''), 'base64');
+        if (!buf.length || buf.length > 15 * 1024 * 1024) throw fail(400, 'Choose the Excel file of Tally\'s ledgers (up to 15 MB).');
+        for (const sh of require('../lib/xlsx').read(buf)) for (const row of sh.rows || []) for (const c of row || []) if (typeof c === 'string' && /[A-Za-z]/.test(c) && c.trim().length >= 2) names.push(c);
+      }
       if (names.length < 5) throw fail(400, 'No ledger names found in that file.');
       const r = await require('../lib/tally-tdl').addNames(names);
       await audit.record(db.q, { user: u, action: 'tally-ledgers', entity: 'settings', entityId: 'tally-ledgers', note: `${r.names} names from ${String(b.name || 'Excel').slice(0, 80)}` });
