@@ -2899,6 +2899,29 @@
     draw();
   }
 
+  // Debit / credit notes against the vendor's bills (Mrunali, 14 Dec 2026): each note with its vendor, the bills it is
+  // adjusted against, and the vendor's open bills to adjust it against
+  async function notesBills() {
+    const d = await api('/api/bills?notes=1'); if (!d.notes.length) return;
+    const grid = $('.acc-grid'); if (!grid) return;
+    grid.closest('.panel').insertAdjacentHTML('beforebegin', `<div class="panel" id="nbPanel"><h2>Notes against vendors and bills</h2>
+      <p class="small muted">Each debit / credit note, the vendor it is for and the bill it is adjusted against. Choose the bill and press Adjust; the bill's outstanding goes down and it shows in that vendor's ledger (Bills &amp; vendor ledger).</p>
+      <div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Vendor</th><th class="num">Amount</th><th>Adjusted against</th><th class="num">Not yet adjusted</th><th></th></tr>
+      ${d.notes.map((x) => `<tr><td>${esc(x.type)} ${esc(x.no || x.ref)}</td><td>${fmtD(x.date)}</td><td>${x.vendorBills ? `<a href="#/bills" data-nv="${esc(x.vendor)}">${esc(x.party)}</a>` : `${esc(x.party)} <span class="pill warn" title="No bill of this vendor in the ERP under this name">no bills</span>`}</td><td class="num">${inr(x.amount, 2)}</td>
+        <td class="small">${x.links.map((l) => `bill ${esc(l.billNo)} · ${inr(l.amount, 2)}${d.can.edit ? ` <button class="link small" data-nbu="${l.id}" title="Take this adjustment off">✕</button>` : ''}`).join('<br>') || '<span class="muted">not adjusted</span>'}</td>
+        <td class="num">${x.left > 1 ? inr(x.left, 2) : '–'}</td>
+        <td>${d.can.edit && x.left > 1 && x.open.length ? `<select class="small" data-nbs="${esc(x.ref)}">${x.open.map((b) => `<option value="${b.id}">bill ${esc(b.billNo)} · ${fmtD(b.date)} · ${inr(b.outstanding)} due</option>`).join('')}</select> <button class="small" data-nba="${esc(x.ref)}">Adjust</button>` : ''}</td></tr>`).join('')}</table></div></div>`);
+    const P = $('#nbPanel');
+    P.querySelectorAll('[data-nba]').forEach((b) => (b.onclick = async () => {
+      const ref = b.dataset.nba, sel = P.querySelector(`[data-nbs="${CSS.escape(ref)}"]`);
+      try { await api('/api/bills', { action: 'link', billId: +sel.value, noteRef: ref }); toast('Adjusted against the bill.'); P.remove(); notesBills(); } catch (e) { alert(e.message); }
+    }));
+    P.querySelectorAll('[data-nbu]').forEach((b) => (b.onclick = async () => {
+      if (!confirm('Take this note off the bill?')) return;
+      try { await api('/api/bills', { action: 'unlink', linkId: +b.dataset.nbu }); toast('Taken off.'); P.remove(); notesBills(); } catch (e) { alert(e.message); }
+    }));
+  }
+
   async function accRegister(key, opts = {}) {
     const st = JSON.parse(store.get(accKey(key)) || '{}');
     const f0 = ACC_FILTERS[key] ? ACC_FILTERS[key][0][0] : '';
@@ -2929,6 +2952,7 @@
           : `<tr data-id="${r.id}" class="${r.cheque_status === 'Bounced' ? 'dim' : ''}${part ? ' split-p' : ''}">${show.map((c) => `<td class="${['money', 'num', 'pct'].includes(c.type) ? 'num' : c.type === 'long' || c.key === 'needs' ? 'small wrap' : ''}">${c.key === 'needs' && r.needs ? `<span class="bad-t">${esc(r.needs)}</span>` : part && c.key === 'ref_id' ? '↳ ' + accFmt(c, r[c.key]) : accFmt(c, r[c.key])}${key === 'journals' && c.key === 'narration' && r._paidBy ? ` <span class="ok small">· paid by ${esc(r._paidBy.join(', '))}</span>` : ''}</td>`).join('')}</tr>${accJvRows(r, show)}`).join('') || `<tr><td colspan="${show.length}" class="muted">${Object.values(state.m).some(Boolean) ? 'No rows match the filters above. <button class="ghost small" id="aclear2">Clear filters</button>' : 'Nothing here.'}</td></tr>`}</table></div>
         ${d.rows.length < d.total ? '<div class="actions"><button class="ghost" id="amore">Show more</button></div>' : ''}</div>`;
     if (['tenants', 'rentLinks', 'cancellations'].includes(key) && d.rows.length) $('.acc-grid table tr').insertAdjacentHTML('afterend', `<tr class="tot">${show.map((c, i) => `<td class="num"><b>${c.type === 'money' && !['monthly_rent', 'split_amount'].includes(c.key) ? inr(d.rows.reduce((a, r) => a + toNum(r[c.key]), 0)) : i === 0 ? 'Totals' : ''}</b></td>`).join('')}</tr>`);
+    if (key === 'notes') notesBills().catch((e) => console.warn(e));
     const save = () => store.set(accKey(key), JSON.stringify({ q: state.q, from: state.from, to: state.to, filter: state.filter, m: state.m, by: state.by }));
     const reload = (o = {}) => { Object.assign(state, o); save(); accRegister(key, { limit: state.limit }); };
     const readM = () => { const m = {}; document.querySelectorAll('.amf').forEach((el) => { if (el.value.trim()) m[el.dataset.k] = el.value.trim(); }); return m; };
@@ -4942,7 +4966,7 @@
 
   async function accSetup() {
     const [d, imp] = await Promise.all([api('/api/accounts?view=lists'), api('/api/accounts?view=import')]);
-    $('#page').innerHTML = `<div class="page-head"><div><h1>Banks, heads &amp; import</h1><p class="muted">Cash flow heads and bank accounts are set up here only (on the sheet: "Do not add heads yourself; ask Mr Syed"). The head map decides the cash flow section, TDS section and rate, and whether a payment needs a bill.</p></div></div>
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Banks, heads &amp; import</h1><p class="muted">Cash flow heads and bank accounts are set up here only. Head Accounts adds a new head when one is needed (Rafi Sir, 14 Dec 2026). The head map decides the cash flow section, TDS section and rate, and whether a payment needs a bill.</p></div></div>
       <div class="panel" id="tlink"><h2>Tally link</h2><p class="muted small">Loading…</p></div>
       ${imp.can && imp.can.manage ? `<div class="panel" id="tsync"><h2>Sync with Tally</h2>
         <p class="muted">Makes Receipts, Payments Out and Journals the same as Tally for one period. In Tally: Display → Account Books → Receipt Register, Payment Register, Contra Register and Journal Register, each "Detailed", for the <b>same period</b> (F2), then Export to Excel. Upload all four here.</p>

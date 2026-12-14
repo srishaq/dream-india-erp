@@ -3,6 +3,7 @@
 // GET  ?list=1                 every bill and every vendor, with paid, adjusted and outstanding
 // GET  ?id=ID                  one bill: its history (payments, notes, running balance) and the vendor's unlinked ones
 // GET  ?vendor=KEY             a vendor's ledger
+// GET  ?notes=1               debit / credit notes with their vendor, the bills they are adjusted against, the vendor's open bills
 // GET  ?tolink=1               payments with bill details (or under a head needing a bill) not yet against a bill
 // POST {action:'save', id?, data}       add a bill (or correct one added here; a Tally bill takes only GST split, GSTIN, note)
 //      {action:'link', billId, paymentId | noteRef, amount?}   {action:'unlink', linkId}   {action:'match'}
@@ -26,6 +27,7 @@ module.exports = route({
     if (!view(u)) throw fail(403, 'Your role does not allow this.');
     const q = req.query || {}, book = books.cur();
     if (q.id) { const d = await B.detail(intOr(q.id), book); if (!d) throw fail(404, 'That bill is not there.'); return res.json({ ...d, can: { edit: edit(u) } }); }
+    if (q.notes) return res.json({ notes: await B.notesView(book), can: { edit: edit(u) } });
     if (q.vendor) return res.json({ ...(await B.vendor(String(q.vendor), book)), can: { edit: edit(u) } });
     if (q.ledgers) { // Tally's ledger names: vendors (parties of its bills) and the expense ledgers its bills use, then the rest
       const L = await require('../lib/bill-tally').known(book);

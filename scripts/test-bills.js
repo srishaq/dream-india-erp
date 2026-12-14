@@ -87,6 +87,15 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const r = await acct('/api/bills', { action: 'match' }); assert.equal(r.status === 403, !canEnter);
   });
 
+  await step('debit notes with their vendor and the bill they are adjusted against (14 Dec 2026)', async () => {
+    const r = await admin('/api/bills?notes=1');
+    const dn = (r.notes || []).find((x) => x.ref === 'DN-7'); assert.ok(dn, JSON.stringify(r));
+    assert.equal(dn.amount, 5000); assert.match(dn.party, /Skyway/); assert.ok(dn.vendorBills >= 2);
+    assert.deepEqual(dn.links.map((l) => [l.billNo, l.amount]), [['SK/215', 5000]]); assert.equal(dn.left, 0);
+    const reg = await admin('/api/accounts?reg=notes&limit=50');
+    assert.ok((reg.rows || []).some((x) => /bill SK\/215/.test(x.against_bill || '')), JSON.stringify(reg).slice(0, 400));
+  });
+
   console.log(`\n${n} bills checks passed.`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
