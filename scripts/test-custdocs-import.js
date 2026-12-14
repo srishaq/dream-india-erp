@@ -33,7 +33,7 @@ global.fetch = async (url, opts) => {
   if (!u.startsWith('https://www.googleapis.com/drive/v3/files')) return realFetch(url, opts);
   const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
   if (u.includes('/export?mimeType=application%2Fpdf')) return new Response(Buffer.from('PDF-export'));
-  if (u.includes('alt=media')) { const id = decodeURIComponent(u.split('/files/')[1].split('?')[0]); if (id === 'broken') return new Response('{"error":{"message":"gone"}}', { status: 500 }); return new Response(Buffer.from('PDF-' + id)); }
+  if (u.includes('alt=media')) { const id = decodeURIComponent(u.split('/files/')[1].split('?')[0]); if (id === 'broken') return new Response('{"error":{"message":"gone"}}', { status: 500 }); if (id === 'big1') { const m = /bytes=(\d+)-(\d+)/.exec((opts && opts.headers && opts.headers.Range) || ''); assert.ok(m, 'a big file is read in pieces'); return new Response(Buffer.alloc(+m[2] - +m[1] + 1, 7), { status: 206 }); } return new Response(Buffer.from('PDF-' + id)); }
   const q = new URL(u).searchParams.get('q');
   if (q.includes("'crm-root'")) return json({ files: FILES.root });
   if (q.includes("'sub-b'")) return json({ files: FILES.sub });
@@ -115,6 +115,18 @@ process.env.SIGNATURE_DOCS_FOLDER = 'crm-root';
     const again = await admin('/api/custdocs', { action: 'crmfolder', projectId: sig.id });
     assert.equal(again.imported, 0); assert.equal(saved.length, 3, 'nothing copied twice');
     assert.equal((await admin(`/api/custdocs?crmfolder=${sig.id}`)).already, 3);
+  });
+
+  await step('A file of any size is copied in 32 MB pieces (14 Dec 2026: a 170 MB deed)', async () => {
+    const total = 70 * 1024 * 1024, parts = [];
+    const keep = gd.putPart;
+    gd.putPart = async (url, buf, start, size) => { parts.push([start, buf.length, size]); return start + buf.length >= size ? { done: true, id: 'erp-big' } : { done: false, received: start + buf.length }; };
+    FILES.root.push({ id: 'big1', name: `${b2.unit_no} agreement.pdf`, mimeType: 'application/pdf', size: String(total) });
+    const r = await admin('/api/custdocs', { action: 'crmfolder', projectId: sig.id });
+    gd.putPart = keep; FILES.root.pop();
+    assert.equal(r.imported, 1, JSON.stringify(r)); assert.equal(parts.length, 3); assert.deepEqual(parts.map((p) => p[0]), [0, 32 * 1024 * 1024, 64 * 1024 * 1024]);
+    assert.equal(parts.reduce((a, p) => a + p[1], 0), total);
+    const d = await db.one("select size, drive_file_id from customer_docs where source_id = 'big1'"); assert.equal(+d.size, total); assert.equal(d.drive_file_id, 'erp-big');
   });
 
   await step('A file Drive cannot give is reported and tried again next time; removed files are not brought back', async () => {
