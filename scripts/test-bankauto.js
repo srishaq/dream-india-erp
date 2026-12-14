@@ -278,6 +278,16 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(bc.status, 200, bc.error); assert.equal(bc.source, 'Tally');
     const a1 = bc.rows.find((x) => x.unit === 'A-1001'); assert.equal(a1.booksAv, 485700);
     const one = await admin(`/api/books-crm?project=${sig.id}&unit=A-1001`); assert.equal(one.status, 200); assert.equal(one.books.length, 1);
+    // money moved to the flat by a Tally journal from another company's ledger counts; a GST move between the flat's ledgers does not (14 Dec 2026)
+    const jq = require('../lib/db');
+    await jq.q(`insert into acc_journals (book, ref_id, txn_date, vch_type, vch_no, ledger, debit, credit, narration) values
+      ('signature', 'JT-1', '2026-12-01', 'Journal', '901', 'Dream India Builders', 25000, 0, 'paid on DIB PhonePe, transferred to Prime'),
+      ('signature', 'JT-1', '2026-12-01', 'Journal', '901', 'A-1001 Rukhsana Soheb Shaikh', 0, 25000, 'paid on DIB PhonePe, transferred to Prime'),
+      ('signature', 'JT-2', '2026-12-01', 'Journal', '902', 'A-1001 Rukhsana Soheb Shaikh', 9000, 0, 'GST part'),
+      ('signature', 'JT-2', '2026-12-01', 'Journal', '902', 'A-1001 Rukhsana Soheb Shaikh-GST', 0, 9000, 'GST part')`);
+    const bcj = await admin(`/api/books-crm?project=${sig.id}`); assert.equal(bcj.rows.find((x) => x.unit === 'A-1001').booksAv, 485700 + 25000);
+    const one2 = await admin(`/api/books-crm?project=${sig.id}&unit=A-1001`); assert.ok(one2.books.some((x) => x.journal && x.amount === 25000)); assert.equal(one2.books.length, 2);
+    await jq.q("delete from acc_journals where ref_id in ('JT-1', 'JT-2')");
     // the refund list: cancelled bookings, checked against the CRM and the books
     const RL = makeXlsx('Unit Refund', [[null, null, null, null, null, null, null, null, null, null, null, 1],
       ['Cancellation Date', 'Month', 'Booking Date', 'Unit', 'Refund Status', 'Typo', 'Area', 'Client Name', 'CP Firm Name', 'Final Closing Manager Name', 'Final AV', 'Cleared', 'RTGS', 'WHITE'],
