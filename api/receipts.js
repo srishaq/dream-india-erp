@@ -253,7 +253,8 @@ module.exports = route({
     }
     // Attach (or replace) the proof on a receipt already entered; on a jodi payment, on every part
     if (b.action === 'proof') {
-      if (!has(u, 'receipt.enter') && !has(u, 'receipt.approve') && !has(u, 'receipt.fix')) throw fail(403, 'Your role does not allow this.');
+      // after entry, only Accounts, the approvers and the CRM wing managers correct it (Rafi Sir, 14 Dec 2026)
+      if (!has(u, 'receipt.approve') && !has(u, 'receipt.fix')) throw fail(403, 'Only Accounts and the CRM wing managers can correct a receipt\'s proof or bank / UTR. Ask them.');
       const rc = await db.one('select id, project_id, status from receipts where id = $1', [intOr(b.id)]);
       if (!rc) throw fail(404, 'Receipt not found.');
       needProject(u, rc.project_id);
@@ -270,7 +271,8 @@ module.exports = route({
     // Correct the payer's bank and the UTR / cheque number of a receipt still waiting for approval (the minutes of
     // 9 Dec 2026); the bank statement match is then tried again
     if (b.action === 'edit-ref') {
-      if (!has(u, 'receipt.enter') && !has(u, 'receipt.approve') && !has(u, 'receipt.fix')) throw fail(403, 'Your role does not allow this.');
+      // after entry, only Accounts, the approvers and the CRM wing managers correct it (Rafi Sir, 14 Dec 2026)
+      if (!has(u, 'receipt.approve') && !has(u, 'receipt.fix')) throw fail(403, 'Only Accounts and the CRM wing managers can correct a receipt\'s proof or bank / UTR. Ask them.');
       const rc = await db.one('select id, project_id, booking_id, status, bank, instrument_no, amount, mode from receipts where id = $1', [intOr(b.id)]);
       if (!rc) throw fail(404, 'Receipt not found.');
       needProject(u, rc.project_id);

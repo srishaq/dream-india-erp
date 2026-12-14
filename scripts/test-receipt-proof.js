@@ -58,6 +58,14 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       const e = await admin('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'HDFC Bank', instrumentNo: 'YESBN52026120812345' }); assert.equal(e.status, 200, e.error);
       assert.equal((await db.one('select instrument_no, bank from receipts where id = $1', [a.id])).instrument_no, 'YESBN52026120812345');
       assert.equal((await admin('/api/receipts', { action: 'edit-ref', id: b.id, instrumentNo: 'YESBN52026120812345' })).status, 409);
+      // after entry only Accounts, the approvers and the CRM wing managers correct it (14 Dec 2026)
+      const auth = require('../lib/auth');
+      for (const [un, extra] of [['crmx', '{}'], ['wingx', '{receipt.fix}']]) await db.q("insert into users (username, name, role, password_hash, all_projects, extra_perms) values ($1, $1, 'crm', $2, true, $3)", [un, auth.hashPassword('pass-word-123'), extra]);
+      const crm = client(); await crm('/api/session', { action: 'login', username: 'crmx', password: 'pass-word-123' });
+      const wing = client(); await wing('/api/session', { action: 'login', username: 'wingx', password: 'pass-word-123' });
+      assert.equal((await crm('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'X' })).status, 403);
+      assert.equal((await crm('/api/receipts', { action: 'proof', id: a.id, pages: [page], name: 'x.jpg' })).status, 403);
+      const w = await wing('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'HDFC Bank', instrumentNo: 'YESBN52026120812345' }); assert.equal(w.status, 200, w.error);
       await db.q("update receipts set status = 'approved' where id = $1", [a.id]);
       assert.equal((await admin('/api/receipts', { action: 'edit-ref', id: a.id, instrumentNo: 'X1' })).status, 409);
     });
