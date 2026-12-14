@@ -106,8 +106,10 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const add = first.addedRows.map((r) => `${r.side} ${r.bank} ${r.date} ${r.amount}`).sort();
     assert.deepEqual(add, [
       'payment Prime HDFC (8650) 2026-10-25 7556.08',
+      'payment Yes RERA Collection 100% (0700) 2026-10-23 70000', // the return of a cheque the ERP never had (14 Dec 2026)
       'receipt Yes RERA Collection 100% (0700) 2026-10-20 300000',
       'receipt Yes RERA Collection 100% (0700) 2026-10-21 99000',
+      'receipt Yes RERA Collection 100% (0700) 2026-10-23 70000', // ... and its deposit, marked Bounced
       'receipt Yes RERA Collection 100% (0700) 2026-10-24 12345',
     ]);
     assert.equal(first.updated, 0); // A-1002's cheque is already Bounced
@@ -115,7 +117,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(first.tagging.length, 2); // the two receipts with no flat
     const r = await admin('/api/accounts?reg=receipts&q=RTGS CR-TEST');
     const row = r.rows[0];
-    assert.equal(row.ref_id, 'BS00001'); assert.equal(row.unit_no, 'A-1001'); assert.equal(row.head, 'Receipts From Customers'); assert.equal(row.payment_head, 'AV');
+    assert.match(row.ref_id, /^BS\d{5}$/); assert.equal(row.unit_no, 'A-1001'); assert.equal(row.head, 'Receipts From Customers'); assert.equal(row.payment_head, 'AV');
     assert.equal(row.payer_type, 'Current buyer'); assert.match(row.source, /^Bank statement auto \d\d-[A-Z][a-z]{2}-\d{4}$/); assert.equal(row.on_statement, 'Yes');
     const u = await admin('/api/accounts?reg=receipts&q=UNKNOWN PAYER');
     assert.equal(u.rows[0].remark, 'Added from bank statement. Fill head and payee.'); assert.equal(u.rows[0].head, null);
@@ -132,7 +134,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(again.added.receipts + again.added.payments, 0); assert.equal(again.daily, 0);
     const g = await admin('/api/bank-auto');
     assert.equal(g.runs.length, 2); assert.equal(g.last.id, again.id); assert.equal(g.settings.pdc_to, 'accounts.prime@dreamindiagroup.com');
-    const one = await admin('/api/bank-auto?run=' + first.id); assert.equal(one.run.added_rows.length, 4);
+    const one = await admin('/api/bank-auto?run=' + first.id); assert.equal(one.run.added_rows.length, 6);
     const t = await admin('/api/accounts?view=todo'); assert.ok(t.items.find((x) => x.task.startsWith('Bank Auto Check')).n >= 2);
   });
   await step('a typed day total that differs from the statement is set to the statement (what was typed kept in the remark); Opening is the bank\'s own balance', async () => {
@@ -156,15 +158,17 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     // 26-Oct is after the 0700 statement ends (24-Oct), so that row is not judged yet
     assert.ok(!r.differences.some((d) => Number(d.amount) === 5000));
   });
-  await step('a deposit that bounces on the statement marks its receipt Bounced', async () => {
-    await admin('/api/accounts', { action: 'save', reg: 'receipts', data: { txn_date: '2026-10-23', bank: 'Yes RERA Collection 100% (0700)', amount: '70000', reference: '777', description: 'CHQ DEPOSIT MUM-SBI - 23-OCT-26' } });
+  await step('a deposit that bounces on the statement: recorded Bounced with its return, even when the ERP never had it (14 Dec 2026)', async () => {
+    const x = await admin('/api/accounts?reg=receipts&q=CHQ DEPOSIT MUM-SBI'); assert.equal(x.rows.length, 1);
+    assert.equal(x.rows[0].cheque_status, 'Bounced'); assert.match(x.rows[0].remark, /Bounced: returned on 23-Oct-2026/); assert.equal(x.rows[0].unit_no, 'B-9999');
+    const p = await admin('/api/accounts?reg=payments&q=SIGNATURE MISMATCH'); assert.equal(p.rows.length, 1);
+    assert.equal(p.rows[0].head, 'Cheque returned (bounce)'); assert.equal(p.rows[0].bounce_of, x.rows[0].ref_id); assert.equal(x.rows[0].bounced_by, p.rows[0].ref_id);
     const r = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank RERA 700 Ac.xlsx', data: b64(rera()) }] });
-    assert.equal(r.updated, 1);
-    const x = await admin('/api/accounts?reg=receipts&q=CHQ DEPOSIT MUM-SBI'); assert.equal(x.rows[0].cheque_status, 'Bounced'); assert.match(x.rows[0].remark, /Bounced: returned on 23-Oct-2026/);
+    assert.ok(!r.addedRows.some((a) => Number(a.amount) === 70000), 'added once');
   });
   await step('re-importing the sheet removes untouched rows the check added, so nothing is counted twice', async () => {
     const r = await admin('/api/accounts', { action: 'import', projectId: sig.id });
-    assert.equal(r.ok, true); assert.equal(r.autoRemoved.receipts, 3); assert.equal(r.autoRemoved.payments, 1); assert.ok(r.autoRemoved.daily > 0);
+    assert.equal(r.ok, true); assert.equal(r.autoRemoved.receipts, 4); assert.equal(r.autoRemoved.payments, 2); assert.ok(r.autoRemoved.daily > 0);
   });
   await step('only accounts staff can run it; settings are kept', async () => {
     const s = await login('sales1', 'sales', 'sales-password-1');
@@ -266,7 +270,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const c = await admin('/api/bank-auto', { action: 'upload', compare: true, from: '2026-10-01', files: [{ name: 'Yes Bank RERA 700 Ac.xlsx', data: b64(rera()) }] });
     assert.equal(c.status, 200, c.error);
     const what = (w) => c.differences.filter((d) => d.what === w).map((d) => Number(d.amount)).sort((x, y) => x - y);
-    assert.deepEqual(what('On the bank statement, not in the books (money in)'), [12345, 99000, 150000, 300000]);
+    assert.deepEqual(what('On the bank statement, not in the books (money in)'), [12345, 70000, 99000, 150000, 300000]);
     assert.deepEqual(what('In the books, not on the bank statement'), [99900]);
     assert.ok(c.differences.some((d) => d.what === 'On the bank statement, not in the books (money out)' && d.where === 'Transfer between own accounts' && Number(d.amount) === 400000));
     assert.equal((await admin('/api/accounts?reg=receipts')).rows.length, 3); // nothing added
