@@ -76,6 +76,21 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.match(v('BP90002'), /<VTYPE>Payment<\/VTYPE>/); assert.match(v('BP90002'), /<LEDGER>B-1301-Anis Mohammed Shaikh<\/LEDGER>/); assert.match(v('BP90002'), /CHEQUE RETURN of BS90002/);
       assert.ok(!/BS90003/.test(f), 'a cheque never seen on the statement and not in Tally is not sent');
     });
+    await step("a new buyer's money is not put on the earlier buyer's ledger (14 Dec 2026)", async () => {
+      const P = await db.one("select id from projects where code = 'SIGNATURE'");
+      const bld = (await db.one("insert into buildings (project_id, code, name, kind) values ($1, 'BX', 'Wing BX', 'sale') returning id", [P.id])).id;
+      const plan = (await db.one("insert into payment_plans (project_id, name) values ($1, 'Plan X') returning id", [P.id])).id;
+      const u = (await db.one("insert into units (project_id, building_id, unit_no, floor, status) values ($1, $2, 'B-1302', 13, 'booked') returning id", [P.id, bld])).id;
+      const bk = (await db.one("insert into bookings (unit_id, plan_id, booking_date, agreement_value, gst_rate, status, created_by) values ($1, $2, '2026-12-01', 1000000, 5, 'active', 1) returning id", [u, plan])).id;
+      const y = (await db.one("insert into buyers (name) values ('Sameer Ahmed Shaikh') returning id")).id;
+      await db.q('insert into booking_applicants (booking_id, buyer_id, seq) values ($1, $2, 1)', [bk, y]);
+      await db.q(`insert into acc_receipts (book, ref_id, txn_date, bank, amount, unit_no, payer_name, head, source, imported) values
+        ('signature', 'R2627-901', '2025-02-02', 'Prime HDFC (8650)', 5000, 'B-1302', 'B-1302 -Sayma Parvin', 'Receipts From Customers', 'Tally', true),
+        ('signature', 'BS90010', '2026-12-10', 'Prime HDFC (8650)', 90000, 'B-1302', 'B-1302 Sameer Ahmed Shaikh', 'Receipts From Customers', 'Bank statement auto', false)`);
+      const f = (await tally(`what=feed&key=${key}`)).text;
+      const v = (f.match(/<VOUCHER><ID>BS90010<\/ID>[\s\S]*?<\/VOUCHER>/) || [''])[0];
+      assert.ok(v, f.slice(0, 300)); assert.ok(!/Sayma/.test(v), v);
+    });
     await step("the ERP sends Tally's own ledger name, letter for letter, learnt from Tally's vouchers; ERP Suspense vouchers are listed (12 Dec 2026)", async () => {
       const dbk = `<ENVELOPE><VOUCHER><DATE>1-Dec-2026</DATE><VTYPE>Receipt</VTYPE><PARENT>Receipt</PARENT><VNO>77</VNO><NARR>x</NARR><LINE><LEDGER>B-1301 - Anis Mohammed  Shaikh </LEDGER><AMT>100.00</AMT><DR>No</DR></LINE><LINE><LEDGER>HDFC</LEDGER><AMT>100.00</AMT><DR>Yes</DR></LINE></VOUCHER>`
         + `<VOUCHER><DATE>10-Dec-2026</DATE><VTYPE>Receipt</VTYPE><PARENT>Receipt</PARENT><VNO>BS90001</VNO><NARR>x</NARR><LINE><LEDGER>ERP Suspense</LEDGER><AMT>250000.00</AMT><DR>No</DR></LINE><LINE><LEDGER>HDFC</LEDGER><AMT>250000.00</AMT><DR>Yes</DR></LINE></VOUCHER></ENVELOPE>`;
