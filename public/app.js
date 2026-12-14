@@ -5104,6 +5104,7 @@
         <div class="note" style="margin:8px 0"><b>Tally's ledger names</b> <span class="small muted">(so every entry lands on the right ledger, not ERP Suspense)</span><br>
           <span class="small">In Tally: Display More Reports &gt; List of Accounts &gt; Export (Excel). Upload that file here once, and again when new flats or parties are added.</span>
           <div class="row" style="grid-template-columns:1fr auto auto;align-items:end;margin-top:6px"><input type="file" id="tlLedFile" accept=".xlsx"><button type="button" id="tlLedUp">Upload ledger list</button><button type="button" class="ghost" id="tlFix">Download: ERP entries in Tally with their right ledger</button></div></div>
+        <div class="note" style="margin:8px 0" id="tlBills"><b>Bills for Tally</b> <span class="small muted">(bills entered in the ERP, as one file for Tally's own Import)</span><br><span class="small muted">Reading…</span></div>
         ${can2 ? `<div class="row" style="grid-template-columns:1fr 180px auto auto;align-items:end"><div><label>Company name exactly as in Tally</label><input id="tlCo" value="${esc(T.company)}"></div><div><label>Send entries dated from</label><input type="date" id="tlStart" value="${esc(T.start || '')}"></div><button class="ghost" id="tlSave">Save</button><button id="tlKey">${T.hasKey ? 'Make a new key' : 'Make the key'}</button></div>
           <p class="small muted" style="margin:4px 0 0">${T.hasKey ? 'A key was made by ' + esc(T.keyMadeBy || '') + ' on ' + fmtDate(T.keyMadeAt) + '. Making a new one stops the old one.' : 'No key yet.'}</p>` : ''}
         <details style="margin-top:10px"><summary><b>Ledger names in Tally</b> <span class="small muted">(${T.ledgers.filter((l) => l.tally).length} of ${T.ledgers.length} matched; leave blank where the name is the same in Tally)</span></summary>
@@ -5117,6 +5118,26 @@
         const data = await new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(',')[1] || ''); rd.onerror = () => no(new Error('Could not read the file.')); rd.readAsDataURL(f); });
         try { const r = await api('/api/accounts', { action: 'tally-ledger-list', file: data, name: f.name }); toast(`${r.total} Tally ledger names known now.`); } catch (e) { alert(e.message); }
       };
+      // bills: one file for TallyPrime's own Import (Gateway of Tally > Import > Transactions), 14 Dec 2026
+      const tlBills = async () => {
+        const el = $('#tlBills'); if (!el) return;
+        let d; try { d = await api('/api/accounts', { action: 'tally-bills' }); } catch (e) { el.innerHTML = '<b>Bills for Tally</b><br><span class="small bad-t">' + esc(e.message) + '</span>'; return; }
+        el.innerHTML = `<b>Bills for Tally</b> <span class="small muted">(bills entered in the ERP; Tally takes them through its own Import, nothing is installed on the Tally server)</span>
+          <div class="kpis" style="margin:6px 0"><div class="kpi"><b>${d.ready.length}</b><span>ready</span></div><div class="kpi ${d.waiting.length ? 'warn' : ''}"><b>${d.waiting.length}</b><span>waiting (a ledger is missing in Tally)</span></div></div>
+          <span class="small">1. Press Download. 2. In TallyPrime, in this company: Gateway of Tally &gt; Import &gt; Transactions, choose the file, Import. Each bill comes in as a Purchase voucher with GST and TDS, against the vendor's bill no.</span>
+          <div class="actions" style="margin:6px 0"><button type="button" id="tlbGo" ${d.ready.length ? '' : 'disabled'}>Download ${d.ready.length} bill${d.ready.length === 1 ? '' : 's'} for Tally</button>${d.last ? ` <button type="button" class="ghost" id="tlbAgain">Download the last file again (${d.last.n}, ${fmtDate(d.last.at)}, ${esc(d.last.by || '')})</button>` : ''}</div>
+          ${d.waiting.length ? `<details><summary class="small">Why ${d.waiting.length} wait</summary><div class="table-wrap" style="max-height:260px;overflow:auto"><table><tr><th>Bill</th><th>Vendor</th><th>Date</th><th class="num">Total</th><th>Waiting for</th></tr>${d.waiting.map((x) => `<tr><td>${esc(x.billNo || x.ref)}</td><td>${esc(x.party)}</td><td>${fmtD(x.date)}</td><td class="num">${inr(x.total)}</td><td class="small">${esc(x.hold)}</td></tr>`).join('')}</table></div><p class="small muted">Create the missing ledger in Tally, upload the ledger list above again, and the bill becomes ready.</p></details>` : ''}`;
+        const dl = async (again) => {
+          try {
+            const r = await api('/api/accounts', { action: 'tally-bills-file', again });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.xml], { type: 'application/xml' })); a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+            toast(`${r.n} bill${r.n === 1 ? '' : 's'} in the file. Import it in Tally now.`); tlBills();
+          } catch (e) { alert(e.message); }
+        };
+        if ($('#tlbGo')) $('#tlbGo').onclick = () => dl(false);
+        if ($('#tlbAgain')) $('#tlbAgain').onclick = () => dl(true);
+      };
+      tlBills();
       if ($('#tlFix')) $('#tlFix').onclick = async () => {
         try {
           const r = await api('/api/accounts', { action: 'tally-sent' });

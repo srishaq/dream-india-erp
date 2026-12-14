@@ -131,6 +131,21 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.match(a.text, /<IMPORTED>1<\/IMPORTED>/);
       assert.ok(!/<ID>PB/.test((await tally(`what=feed&v=2&key=${key}`)).text), 'a bill is sent once');
     });
+    await step("bills as one file for Tally's own Import: ready ones in it, given once, the last file again (14 Dec 2026)", async () => {
+      await db.q(`insert into acc_vendor_bills (book, tally_key, party, bill_date, inv_no, inv_date, expense, taxable, cgst, sgst, igst, gst, total, tds_section, tds, net, manual) values
+        ('signature', 'E-4', 'Alpha Concrete Pvt Ltd', '2026-12-12', 'AC-77', '2026-12-12', 'RMC - M-45', 20000, 1800, 1800, 0, 3600, 23600, '194Q', 20, 23580, true)`);
+      const s1 = await admin('/api/accounts', { action: 'tally-bills' });
+      assert.deepEqual(s1.ready.map((x) => x.billNo), ['AC-77'], JSON.stringify(s1)); assert.ok(s1.waiting.some((x) => x.party === 'Beta Traders'));
+      const f = await admin('/api/accounts', { action: 'tally-bills-file' });
+      assert.equal(f.n, 1); assert.match(f.xml, /<TALLYREQUEST>Import Data<\/TALLYREQUEST>/); assert.match(f.xml, /<VOUCHER VCHTYPE="Purchase" ACTION="Create"/);
+      assert.match(f.xml, /<DATE>20261212<\/DATE>/); assert.match(f.xml, /<REFERENCE>AC-77<\/REFERENCE>/);
+      assert.match(f.xml, /<LEDGERNAME>RMC - M-45<\/LEDGERNAME><ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>No<\/ISPARTYLEDGER><AMOUNT>-20000.00<\/AMOUNT>/);
+      assert.match(f.xml, /<LEDGERNAME>Alpha Concrete Pvt Ltd<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>23580.00<\/AMOUNT><BILLALLOCATIONS.LIST><NAME>AC-77<\/NAME><BILLTYPE>New Ref<\/BILLTYPE>/);
+      const amts = [...f.xml.matchAll(/<AMOUNT>(-?[\d.]+)<\/AMOUNT><(?!\/BILL)/g)].map((m) => +m[1]); // ledger lines only
+      assert.equal(Math.round(amts.reduce((a, x) => a + x, 0) * 100), 0, 'the voucher balances');
+      assert.equal((await admin('/api/accounts', { action: 'tally-bills' })).ready.length, 0, 'given once');
+      const g = await admin('/api/accounts', { action: 'tally-bills-file', again: true }); assert.equal(g.n, 1); assert.match(g.xml, /AC-77/);
+    });
     console.log(`\n${n} Tally add-on checks passed.`);
     process.exit(0);
   } catch (e) { console.error(e); process.exit(1); }

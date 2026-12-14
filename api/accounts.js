@@ -329,6 +329,34 @@ module.exports = route({
       await audit.record(db.q, { user: u, action: 'tally-ledgers', entity: 'settings', entityId: 'tally-ledgers', note: `${r.names} names from ${String(b.name || 'Excel').slice(0, 80)}` });
       return res.json({ ok: true, ...r });
     }
+    // Bills for Tally as one import file (TallyPrime: Gateway of Tally > Import > Transactions), 14 Dec 2026.
+    // 'tally-bills': what is ready and what waits; 'tally-bills-file': the file of the ready ones, which are then marked
+    // given (not given twice); again: true gives the last file again.
+    if (b.action === 'tally-bills' || b.action === 'tally-bills-file') {
+      if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
+      const BT = require('../lib/bill-tally'), TF = require('../lib/tally-feed'), book = require('../lib/book').cur();
+      const KEY = 'tally-bills-last:' + book;
+      if (b.action === 'tally-bills') {
+        await BT.fromPdc(book).catch(() => null);
+        const p = await BT.pending(book), last = await db.one('select value from settings where key = $1', [KEY]);
+        const row = (x) => ({ id: x.id, ref: x.ref_id, party: x.party, billNo: x.inv_no || '', date: String(x.inv_date || x.bill_date || '').slice(0, 10), total: Number(x.total) || 0, hold: x.hold });
+        return res.json({ ready: p.filter((x) => !x.hold).map(row), waiting: p.filter((x) => x.hold).map(row), last: last ? { at: last.value.at, by: last.value.by, n: (last.value.ids || []).length } : null });
+      }
+      let list;
+      if (b.again) {
+        const last = await db.one('select value from settings where key = $1', [KEY]); if (!last) throw fail(400, 'No file was given yet.');
+        const ids = last.value.ids || [];
+        const L = await BT.known(book), rows = await db.q('select * from acc_vendor_bills where id = any($1::int[]) order by coalesce(inv_date, bill_date), id', [ids]);
+        list = rows.map((x) => ({ ...x, ref_id: 'PB' + x.id, ...BT.plan(x, L) })).filter((x) => !x.hold);
+      } else {
+        list = (await BT.pending(book)).filter((x) => !x.hold);
+        if (!list.length) throw fail(400, 'No bill is ready for Tally.');
+        await BT.markPulled(list);
+        await db.q("insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [KEY, JSON.stringify({ at: new Date().toISOString(), by: u.name, ids: list.map((x) => x.id) })]);
+        await audit.record(db.q, { user: u, action: 'tally-bills-file', entity: 'acc_vendor_bills', entityId: book, after: { bills: list.map((x) => x.ref_id) } });
+      }
+      return res.json({ ok: true, n: list.length, name: `ERP bills for Tally ${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}.xml`, xml: BT.importXml(list, (await TF.settings()).company) });
+    }
     if (b.action === 'tally-sent') {
       if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
       const TF = require('../lib/tally-feed'), T = require('../lib/tally-tdl');
