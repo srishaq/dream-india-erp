@@ -153,6 +153,9 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     // a payment already entered in the ERP by CRM, also on the sheet
     const er = await db.one("insert into receipts (project_id, booking_id, received_on, amount, mode, instrument_no, status, approved_at) values ($1, $2, '2026-11-25', 150000, 'bank', 'IN12633867486774', 'approved', now()) returning id", [asp.id, bk.id]);
     await db.q("insert into receipt_splits (receipt_id, head, amount) values ($1, 'av', 150000)", [er.id]);
+    // one ERP receipt holding both the principal and the GST of the same cheque
+    const e2 = await db.one("insert into receipts (project_id, booking_id, received_on, amount, mode, instrument_no, status, approved_at) values ($1, $2, '2026-09-17', 472927, 'cheque', '000031', 'approved', now()) returning id", [asp.id, bk.id]);
+    await db.q("insert into receipt_splits (receipt_id, head, amount) values ($1, 'av', 409325), ($1, 'gst', 63602)", [e2.id]);
     const xl = require('path').join(require('os').tmpdir(), `txn-${process.pid}.xlsx`);
     require('child_process').execFileSync('python3', ['-c', `
 import openpyxl,sys
@@ -161,7 +164,12 @@ ws.append(['Sr. No.','Flat No.','Flat Purchase Party Name','Transaction ID','Agr
 ws.append([1,201,'Test Buyer One',None,10000000,500000,100000])
 ws.append([None,None,'Recd Dt. 13/08/2026','862853894435',5000000,None,None])
 ws.append([None,None,'Recd Dt. 25/11/2026','IN12633867486774',150000,None,None])
-ws.append([None,None,'Total Principal',None,5150000,None,None])
+ws.append([None,None,'Recd Dt. 17/09/2026','"000031',409325,None,None])
+ws.append([None,None,'Total Principal',None,5559325,None,None])
+ws.append([None,None,'GST Recd from Party',None,None,None,None])
+ws.append([None,None,'Recd Dt. 17/09/2026','"000031',None,63602,None])
+ws.append([None,None,'Recd Dt. 09/11/2026','ICICR22026110919974905',None,438856,None])
+ws.append([None,None,'Total GST Amount',None,None,502458,None])
 wb.save(sys.argv[1])`, xl]);
     const fileB64 = require('fs').readFileSync(xl).toString('base64');
     for (const [un, role, extra] of [['crmt', 'crm', '{}'], ['acct', 'accounts', '{}']]) await db.q("insert into users (username, name, role, password_hash, all_projects, extra_perms) values ($1, $1, $2, $3, true, $4)", [un, role, auth.hashPassword('pass-word-123'), extra]);
@@ -170,13 +178,13 @@ wb.save(sys.argv[1])`, xl]);
     const pv = await crm('/api/import', { action: 'aspire-receipts-preview', projectId: asp.id, fileB64, fileName: 'txn.xlsx' });
     assert.equal(pv.status, 200, pv.error); assert.equal(pv.canSave, false);
     const d = pv.differ.find((x) => x.unit === 'A-201'); assert.ok(d, JSON.stringify(pv.differ));
-    assert.equal(d.after, 5150000); assert.equal(d.gstAfter, 0); assert.equal(d.payments, 1);
+    assert.equal(d.after, 5559325); assert.equal(d.gstAfter, 502458); assert.equal(d.payments, 2);
     assert.ok(pv.issues.some((i) => i.unit === 'A-201' && i.kind === 'already-entered'));
     assert.equal((await crm('/api/import', { action: 'aspire-receipts-commit', projectId: asp.id, fileB64, fileName: 'txn.xlsx' })).status, 403);
     const c = await acc('/api/import', { action: 'aspire-receipts-commit', projectId: asp.id, fileB64, fileName: 'txn.xlsx' });
     assert.equal(c.status, 200, c.error);
     const t = await db.one("select coalesce(sum(s.amount) filter (where s.head = 'av'), 0)::float as av, coalesce(sum(s.amount) filter (where s.head = 'gst'), 0)::float as gst from receipts r join receipt_splits s on s.receipt_id = r.id where r.booking_id = $1 and r.status = 'approved'", [bk.id]);
-    assert.equal(t.av, 5150000); assert.equal(t.gst, 0);
+    assert.equal(t.av, 5559325); assert.equal(t.gst, 502458);
     assert.ok(await db.one('select id from receipts where id = $1', [er.id]));
   });
   console.log(`${n} passed`);
