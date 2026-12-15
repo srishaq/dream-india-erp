@@ -5351,6 +5351,30 @@
       ${rows.map((r) => `<tr data-s="${esc(((r.unit_no || '') + ' ' + r.detail).toLowerCase())}"><td style="white-space:nowrap">${r.booking_id ? `<a href="#/booking/${r.booking_id}">${esc(r.unit_no)}</a>` : esc(r.unit_no || 'Project')}</td>
         <td class="small">${r.severity === 'money' ? '<span class="pill bad">money</span> ' : '<span class="pill grey">data</span> '}${esc(KIND[r.kind] || r.kind)}</td><td class="small">${esc(r.detail)}</td>
         <td class="small">${tab === 'open' ? (d.canResolve ? `<button class="small" data-fix="${r.id}">Close</button>` : '') : `${esc(r.resolution || '')}<br><span class="muted">${esc(r.resolved_by_name || '')} · ${fmtD((r.resolved_at || '').slice(0, 10))}</span>${d.canResolve ? ` <a href="#" data-re="${r.id}">reopen</a>` : ''}`}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing here.</td></tr>'}</table></div>`;
+    // Aspire: each buyer's actual payments from the CRM transaction sheet (CRM checks, Accounts saves)
+    if (bookOf() === 'aspire' && anyOf('inventory.view', 'ledger.view')) {
+      $('#page .page-head').insertAdjacentHTML('afterend', `<div class="panel"><h2>Payments from the CRM transaction sheet</h2><p class="muted">Reads the "transaction details" workbook in the Aspire CRM folder on Drive. Each flat's single opening entry is replaced by the payments listed on the sheet, principal and GST separately, so GST shows as received only where it was paid. Payments already entered in the ERP are not added again. CRM checks the list; Accounts saves it.</p>
+        <div class="actions"><button id="txRead">Check the transaction sheet</button></div><div id="txOut"></div></div>`);
+      $('#txRead').onclick = async () => {
+        $('#txRead').disabled = true; $('#txRead').textContent = 'Reading…';
+        try {
+          const p = await api('/api/import', { action: 'aspire-receipts-preview', projectId: proj });
+          const rs = (n) => '₹' + Math.round(n || 0).toLocaleString('en-IN');
+          const li = (a) => (a.length ? `<ul class="small">${a.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<p class="small muted">None.</p>');
+          $('#txOut').innerHTML = `<p class="small muted">${esc(p.file)}: ${p.flats} flats.</p>
+            <div class="kpis">${kpi(p.differ.length, 'flats that change')}${kpi(p.issues.length, 'points to check')}</div>
+            <div class="table-wrap"><table class="tbl small"><tr><th>Flat</th><th>Received now</th><th>By the sheet</th><th>GST now</th><th>GST by the sheet</th></tr>${p.differ.map((x) => `<tr><td>${esc(x.unit)}</td><td>${rs(x.before)}</td><td>${rs(x.after)}</td><td>${rs(x.gstBefore)}</td><td>${rs(x.gstAfter)}</td></tr>`).join('')}</table></div>
+            <h3>Points to check</h3>${li(p.issues.map((i) => `${esc(i.unit || '')}: ${esc(i.detail || i.note || '')}`))}
+            ${p.canSave ? `<div class="actions"><button id="txGo">Save the payments</button></div>` : '<p class="muted">Check the list. If the sheet is right, ask Accounts to save it. If not, correct the sheet on Drive and check again.</p>'}`;
+          if ($('#txGo')) $('#txGo').onclick = async () => {
+            if (!$('#txGo').dataset.sure) { $('#txGo').dataset.sure = 1; $('#txGo').textContent = `Click again to update ${p.differ.length} flats`; return; }
+            $('#txGo').disabled = true; $('#txGo').textContent = 'Saving…';
+            try { const r = await api('/api/import', { action: 'aspire-receipts-commit', projectId: proj }); toast(`Saved: ${r.flats} flats, ${r.added} payments.`); $('#txGo').textContent = 'Done'; } catch (e) { alert(e.message); $('#txGo').disabled = false; }
+          };
+        } catch (e) { alert(e.message); }
+        $('#txRead').disabled = false; $('#txRead').textContent = 'Check again';
+      };
+    }
     document.querySelectorAll('.tab[data-t]').forEach((t) => (t.onclick = () => { store.set('erp_vtab', t.dataset.t); verify(); }));
     $('#kind').onchange = (e) => { store.set('erp_vkind', e.target.value); verify(); };
     $('#q').oninput = (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('tr[data-s]').forEach((tr) => (tr.style.display = tr.dataset.s.includes(q) ? '' : 'none')); };

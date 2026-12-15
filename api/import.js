@@ -56,27 +56,9 @@ function summarise(differ) {
   return [...c].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, n]) => { const [side, erp, sheet] = k.split('|'); return { side, erp, sheet, n }; });
 }
 
-module.exports = route({
-  GET: async (req, res) => {
-    const u = await auth.guard(req, res, 'users.manage'); if (!u) return;
-    const projectId = needProject(u, intOr(req.query.project));
-    const counts = await db.one('select count(*) filter (where sample)::int as sample, count(*) filter (where not sample)::int as real from units where project_id = $1', [projectId]);
-    const last = await db.one('select r.id, r.created_at, r.summary, x.name as by_name from import_runs r left join users x on x.id = r.created_by where r.project_id = $1 order by r.id desc limit 1', [projectId]);
-    return res.json({ canReset: process.env.ERP_LIVE !== '1', configured: sheets.configured() || !!(process.env.IMPORT_FIXTURE && process.env.VERCEL !== '1'), serviceEmail: sheets.serviceEmail() || null, sheetId: sheetId(), counts, last });
-  },
-  POST: async (req, res, b) => {
-    const u = await auth.guard(req, res, 'users.manage'); if (!u) return;
-    const projectId = needProject(u, intOr(b.projectId));
-    if (b.action === 'aspire-contractor') {
-      const prj = await db.one('select code from projects where id = $1', [projectId]);
-      if (prj?.code !== 'ASPIRE') throw fail(400, 'This import is for Dream Aspire only.');
-      const { parsed, name } = await readAspire(b);
-      const rate = Number(b.rate) || 22800, contractor = String(b.contractor || 'Buildwell Construction').slice(0, 120);
-      const out = await db.tx((t) => require('../lib/import-aspire').contractorCommit(t, parsed, { projectId, user: u, rate, contractor, source: name }));
-      return res.json({ ok: true, file: name, ...out });
-    }
-    // Aspire buyers' actual payments (the CRM's "transaction details" workbook) replace the opening receipts
-    if (b.action === 'aspire-receipts-preview' || b.action === 'aspire-receipts-commit') {
+// Aspire buyers' actual payments (the CRM's "transaction details" workbook) replace the opening receipts
+async function aspireReceipts(u, b, res, canSave) {
+  const projectId = needProject(u, intOr(b.projectId));
       const prj = await db.one('select code from projects where id = $1', [projectId]);
       if (prj?.code !== 'ASPIRE') throw fail(400, 'This import is for Dream Aspire only.');
       const R = require('../lib/import-aspire-receipts');
@@ -93,10 +75,37 @@ module.exports = route({
       if (b.action === 'aspire-receipts-preview') {
         const { rows, issues } = await R.plan(db.q, parsed, projectId);
         const sum = (k) => Math.round(rows.reduce((a, r) => a + r[k], 0));
-        return res.json({ file: name, summary: parsed.summary, flats: rows.length, avBefore: sum('avBefore'), avAfter: sum('avAfter'), gstBefore: sum('gstBefore'), gstAfter: sum('gstAfter'), issues,
-          differ: rows.filter((r) => Math.abs(r.avBefore - r.avAfter) > 1).map((r) => ({ unit: r.f.unit, before: r.avBefore, after: r.avAfter, payments: r.f.lines.length })) });
+        return res.json({ file: name, summary: parsed.summary, canSave, flats: rows.length, avBefore: sum('avBefore'), avAfter: sum('avAfter'), gstBefore: sum('gstBefore'), gstAfter: sum('gstAfter'), issues,
+          differ: rows.filter((r) => Math.abs(r.avBefore - r.avAfter) > 1 || Math.abs(r.gstBefore - r.gstAfter) > 1).map((r) => ({ unit: r.f.unit, before: r.avBefore, after: r.avAfter, gstBefore: r.gstBefore, gstAfter: r.gstAfter, payments: r.lines.length })) });
       }
       const out = await db.tx(async (t) => { await t.q("set local statement_timeout = '120s'").catch(() => {}); return R.commit(t, parsed, { projectId, user: u, source: name }); });
+      return res.json({ ok: true, file: name, ...out });
+}
+
+module.exports = route({
+  GET: async (req, res) => {
+    const u = await auth.guard(req, res, 'users.manage'); if (!u) return;
+    const projectId = needProject(u, intOr(req.query.project));
+    const counts = await db.one('select count(*) filter (where sample)::int as sample, count(*) filter (where not sample)::int as real from units where project_id = $1', [projectId]);
+    const last = await db.one('select r.id, r.created_at, r.summary, x.name as by_name from import_runs r left join users x on x.id = r.created_by where r.project_id = $1 order by r.id desc limit 1', [projectId]);
+    return res.json({ canReset: process.env.ERP_LIVE !== '1', configured: sheets.configured() || !!(process.env.IMPORT_FIXTURE && process.env.VERCEL !== '1'), serviceEmail: sheets.serviceEmail() || null, sheetId: sheetId(), counts, last });
+  },
+  POST: async (req, res, b) => {
+    // Aspire payments from the CRM transaction sheet: CRM can check it, Accounts can save it (Rafi Sir, 15 Dec 2026)
+    if (b.action === 'aspire-receipts-preview' || b.action === 'aspire-receipts-commit') {
+      const u = await auth.guard(req, res, null); if (!u) return;
+      const save = ['users.manage', 'receipt.approve', 'receipt.fix'].some((p) => auth.has(u, p));
+      if (b.action === 'aspire-receipts-commit' ? !save : !(save || auth.has(u, 'inventory.view') || auth.has(u, 'ledger.view'))) throw fail(403, b.action === 'aspire-receipts-commit' ? 'Only Accounts can save the payments.' : 'Your role does not allow this.');
+      return aspireReceipts(u, b, res, save);
+    }
+    const u = await auth.guard(req, res, 'users.manage'); if (!u) return;
+    const projectId = needProject(u, intOr(b.projectId));
+    if (b.action === 'aspire-contractor') {
+      const prj = await db.one('select code from projects where id = $1', [projectId]);
+      if (prj?.code !== 'ASPIRE') throw fail(400, 'This import is for Dream Aspire only.');
+      const { parsed, name } = await readAspire(b);
+      const rate = Number(b.rate) || 22800, contractor = String(b.contractor || 'Buildwell Construction').slice(0, 120);
+      const out = await db.tx((t) => require('../lib/import-aspire').contractorCommit(t, parsed, { projectId, user: u, rate, contractor, source: name }));
       return res.json({ ok: true, file: name, ...out });
     }
     // Aspire buyers' names, numbers, emails, addresses and PANs from the CRM's collection report (sheet DATA)
