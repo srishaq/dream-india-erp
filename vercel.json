@@ -13,7 +13,7 @@
   },
   "headers": [
     {
-      "source": "/((?!site$|site\\.html|purchase$|purchase\\.html|drawings$|drawings\\.html|contracts$|contracts\\.html|hr$|hr\\.html|chat$|chat\\.html|cad$|cad\\.html|cad/).*)",
+      "source": "/((?!site$|site\\.html|purchase$|purchase\\.html|drawings$|drawings\\.html|contracts$|contracts\\.html|hr$|hr\\.html|chat$|chat\\.html|cad$|cad\\.html|cad/|tower/).*)",
       "headers": [
         {
           "key": "X-Frame-Options",
@@ -138,6 +138,27 @@
         {
           "key": "Content-Type",
           "value": "application/manifest+json"
+        }
+      ]
+    },
+    {
+      "source": "/tower/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'self' https://dreamindiarealty.com https://*.dreamindiarealty.com https://dreamindiagroup.com https://*.dreamindiagroup.com; base-uri 'none'; form-action 'none'"
         }
       ]
     }

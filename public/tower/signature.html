@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dream Signature · Explore the tower</title>
+<meta name="description" content="Explore Dream Signature, Oshiwara: pick a floor on the tower, see the floor plan and which residences are available.">
+<link rel="stylesheet" href="tower.css">
+</head>
+<body>
+<main class="wrap">
+  <section class="stage" id="stage" aria-label="Tower">
+    <img id="elev" alt="Dream Signature tower">
+    <svg id="bands" role="group" aria-label="Floors"></svg>
+    <div class="tip" id="tip" hidden></div>
+    <div class="hint">Hover or tap a floor</div>
+  </section>
+  <section class="side">
+    <h1 id="name">Dream Signature</h1>
+    <p class="sub" id="sub"></p>
+    <div class="sum" id="sum"></div>
+    <div class="card" id="card">
+      <div class="head"><h2 id="fl">Pick a floor</h2>
+        <div class="wings" id="wings" role="tablist"><button data-w="A" role="tab">Wing A</button><button data-w="B" role="tab">Wing B</button></div></div>
+      <div class="plan" id="plan"><img id="planImg" alt="Typical floor plan"><svg id="planSvg"></svg></div>
+      <p class="pick" id="pick">Tap a residence on the plan.</p>
+      <div class="flats" id="flats"></div>
+    </div>
+    <div class="key"><span><i class="a"></i>Available</span><span><i class="s"></i>Sold</span><span><i class="u"></i>Not available</span></div>
+    <div class="floors" id="floors"></div>
+    <p class="note" id="note">Availability is live from Dream India's records. Plans are indicative; areas are RERA carpet.</p>
+  </section>
+</main>
+<script src="signature.js"></script>
+<script src="tower.js"></script>
+</body>
+</html>
