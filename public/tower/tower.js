@@ -56,6 +56,8 @@
     const a = l.filter((x) => x.status === 'available').length;
     $('fl').textContent = `Floor ${k} · ${a ? `${a} available` : 'sold out'}`;
     if (!l.some((x) => x.wing === wing && x.status === 'available') && l.some((x) => x.status === 'available')) wing = l.find((x) => x.status === 'available').wing;
+    const av = l.filter((x) => x.status === 'available');
+    $('avail').innerHTML = av.length ? `<h3>Available on this floor</h3><div class="chips">${av.map((x) => `<button data-open="${esc(x.no)}">${esc(x.no)}<small>${esc(x.type)}${x.sqft ? ` · ${x.sqft} sq ft` : ''}</small></button>`).join('')}</div>` : '<p class="none">No residences available on this floor.</p>';
     picked = null; drawPlan();
   }
   function drawPlan() {
@@ -65,22 +67,48 @@
     $('planSvg').innerHTML = l.filter((x) => x.shape).map((x) => `<polygon class="ap ${x.status}${picked === x.no ? ' on' : ''}" data-u="${esc(x.no)}" points="${x.shape}"><title>${esc(x.no)} · ${esc(x.type)} · ${LABEL[x.status]}</title></polygon>`).join('');
     $('flats').innerHTML = l.map((x) => `<button data-u="${esc(x.no)}" class="${picked === x.no ? 'on' : ''}"><span>${esc(x.no)}</span><span class="st ${x.status}">${LABEL[x.status]}</span></button>`).join('');
     const p = l.find((x) => x.no === picked);
-    $('pick').innerHTML = p ? `<b>${esc(p.no)}</b> · ${esc(p.type)}${p.sqft ? ` · ${p.sqft} sq ft RERA carpet` : ''} · <span class="st ${p.status}">${LABEL[p.status]}</span>` : 'Tap a residence on the plan.';
+    $('pick').innerHTML = p ? `<b>${esc(p.no)}</b> · ${esc(p.type)}${p.sqft ? ` · ${p.sqft} sq ft RERA carpet` : ''} · <span class="st ${p.status}">${LABEL[p.status]}</span>` : 'Tap a residence to open its plan.';
   }
   function tip(k) {
     const r = $('stage').getBoundingClientRect(), b = bands[floors.indexOf(k)]; if (!b) return;
     const l = byFloor.get(k), a = l.filter((x) => x.status === 'available').length;
-    const t = $('tip'); t.innerHTML = `<b>${k}</b>Floor ${k}<br>${l.length} residences · <span class="st ${a ? 'available' : 'sold'}">${a ? `${a} available` : 'sold out'}</span>`;
+    const t = $('tip'); const av = l.filter((x) => x.status === 'available').map((x) => x.no);
+    t.innerHTML = `<b>${k}</b>Floor ${k}<br>${a ? `<span class="st available">Available: ${esc(av.join(', '))}</span>` : '<span class="st sold">Sold out</span>'}`;
     const x = Math.min(b[3] / T.elevation.w * r.width, r.width - 190); t.style.left = `${x}px`; t.style.top = `${(b[0] + b[1]) / 2 / T.elevation.h * r.height}px`; t.hidden = false;
   }
 
   $('bands').addEventListener('pointerover', (e) => { const k = e.target.dataset && e.target.dataset.f; if (k != null) { show(+k); tip(+k); } });
-  $('bands').addEventListener('click', (e) => { const k = e.target.dataset && e.target.dataset.f; if (k != null) { show(+k); tip(+k); } });
+  $('bands').addEventListener('click', (e) => { const k = e.target.dataset && e.target.dataset.f; if (k != null) { show(+k); tip(+k); if (innerWidth < 861) $('card').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
   $('stage').addEventListener('pointerleave', () => { $('tip').hidden = true; });
   $('floors').addEventListener('click', (e) => { const b = e.target.closest('.row'); if (b) { show(+b.dataset.f); tip(+b.dataset.f); } });
   $('wings').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { wing = b.dataset.w; picked = null; drawPlan(); } });
-  const pick = (e) => { const t = e.target.closest('[data-u]'); if (t) { picked = t.dataset.u; drawPlan(); } };
+  const pick = (e) => { const t = e.target.closest('[data-u]'); if (t) { picked = t.dataset.u; drawPlan(); open(picked); } };
   $('planSvg').addEventListener('click', pick); $('flats').addEventListener('click', pick);
+  $('avail').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) { const f = find(b.dataset.open); wing = f.wing; picked = f.no; drawPlan(); open(f.no); } });
+
+  // a residence's own plan, close up
+  const find = (no) => floors.flatMap((k) => byFloor.get(k)).find((x) => x.no === no);
+  const availAll = () => floors.flatMap((k) => byFloor.get(k)).filter((x) => x.status === 'available');
+  let openNo = null, lastFocus = null;
+  function open(no) {
+    const f = find(no); if (!f) return;
+    const c = T.closeups[`${f.wing}-${f.flat}`];
+    openNo = no; lastFocus = lastFocus || document.activeElement;
+    $('mTitle').textContent = `Residence ${f.no}`;
+    $('mMeta').innerHTML = `${esc(f.type)}${f.sqft ? ` · ${f.sqft} sq ft RERA carpet` : ''} · Wing ${esc(f.wing)}, floor ${f.floor} · <span class="st ${f.status}">${LABEL[f.status]}</span>`;
+    if (c) { $('mImg').src = c[0]; $('mSvg').setAttribute('viewBox', `${c[1]} ${c[2]} ${c[3]} ${c[4]}`); $('mSvg').innerHTML = f.shape ? `<polygon points="${f.shape}"/>` : ''; document.querySelector('.zoom').style.setProperty('--ar', (c[3] / c[4]).toFixed(3)); }
+    const list = availAll(), i = list.findIndex((x) => x.no === no);
+    $('mPrev').disabled = i <= 0 && !(i < 0 && list.length); $('mNext').disabled = i >= list.length - 1 && i >= 0;
+    $('modal').hidden = false; $('mClose').focus();
+  }
+  const step = (d) => { const list = availAll(); if (!list.length) return; let i = list.findIndex((x) => x.no === openNo);
+    i = i < 0 ? (d > 0 ? 0 : list.length - 1) : Math.min(Math.max(i + d, 0), list.length - 1);
+    const f = list[i]; if (f.floor !== cur) show(f.floor); wing = f.wing; picked = f.no; drawPlan(); open(f.no); };
+  const close = () => { $('modal').hidden = true; openNo = null; if (lastFocus && lastFocus.focus) lastFocus.focus(); lastFocus = null; };
+  $('mClose').addEventListener('click', close);
+  $('mPrev').addEventListener('click', () => step(-1)); $('mNext').addEventListener('click', () => step(1));
+  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) close(); });
+  document.addEventListener('keydown', (e) => { if ($('modal').hidden) return; if (e.key === 'Escape') close(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
 
   const api = (window.TOWER_API || '/api/availability') + '?project=' + encodeURIComponent(T.code);
   if (window.TOWER_SAMPLE) load(window.TOWER_SAMPLE);

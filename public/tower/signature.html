@@ -22,8 +22,9 @@
     <div class="card" id="card">
       <div class="head"><h2 id="fl">Pick a floor</h2>
         <div class="wings" id="wings" role="tablist"><button data-w="A" role="tab">Wing A</button><button data-w="B" role="tab">Wing B</button></div></div>
+      <div class="avail" id="avail"></div>
       <div class="plan" id="plan"><img id="planImg" alt="Typical floor plan"><svg id="planSvg"></svg></div>
-      <p class="pick" id="pick">Tap a residence on the plan.</p>
+      <p class="pick" id="pick">Tap a residence to open its plan.</p>
       <div class="flats" id="flats"></div>
     </div>
     <div class="key"><span><i class="a"></i>Available</span><span><i class="s"></i>Sold</span><span><i class="u"></i>Not available</span></div>
@@ -31,6 +32,16 @@
     <p class="note" id="note">Availability is live from Dream India's records. Plans are indicative; areas are RERA carpet.</p>
   </section>
 </main>
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="box">
+    <button class="x" id="mClose" aria-label="Close">×</button>
+    <h2 id="mTitle"></h2>
+    <p class="meta" id="mMeta"></p>
+    <div class="zoom"><img id="mImg" alt="Residence plan"><svg id="mSvg"></svg></div>
+    <div class="nav"><button id="mPrev">‹ Previous available</button><button id="mNext">Next available ›</button></div>
+    <p class="note">Plan is indicative. Area is RERA carpet.</p>
+  </div>
+</div>
 <script src="signature.js"></script>
 <script src="tower.js"></script>
 </body>
