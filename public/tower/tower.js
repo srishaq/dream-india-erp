@@ -34,13 +34,13 @@
     if (first != null) show(first);
   }
 
-  // floor bands, bottom floor on the lowest band
+  // floor bands: the floors spread evenly over the residential face, bottom floor at the podium
+  let bands = [];
   function drawBands() {
-    const B = T.elevation.bands;
-    $('bands').innerHTML = B.map((b, i) => {
-      const k = floors[i]; const [y0, y1, x0, x1] = b;
-      return `<rect class="band${k == null ? ' none' : ''}" ${k == null ? '' : `data-f="${k}"`} x="${x0}" y="${Math.min(y0, y1)}" width="${x1 - x0}" height="${Math.abs(y1 - y0)}"/>`;
-    }).join('');
+    const F = T.elevation.face, h = (F.bottom - F.top) / Math.max(floors.length, 1);
+    const across = (y) => F.profile.reduce((b, p) => (Math.abs(p[0] - y) < Math.abs(b[0] - y) ? p : b));
+    bands = floors.map((k, i) => { const y1 = F.bottom - i * h, y0 = y1 - h, [, x0, x1] = across((y0 + y1) / 2); return [y0, y1, x0, x1]; });
+    $('bands').innerHTML = bands.map(([y0, y1, x0, x1], i) => `<rect class="band" data-f="${floors[i]}" x="${x0}" y="${y0.toFixed(1)}" width="${x1 - x0}" height="${(y1 - y0).toFixed(1)}"/>`).join('');
   }
   function drawList() {
     $('floors').innerHTML = [...floors].reverse().map((k) => {
@@ -68,7 +68,7 @@
     $('pick').innerHTML = p ? `<b>${esc(p.no)}</b> · ${esc(p.type)}${p.sqft ? ` · ${p.sqft} sq ft RERA carpet` : ''} · <span class="st ${p.status}">${LABEL[p.status]}</span>` : 'Tap a residence on the plan.';
   }
   function tip(k) {
-    const r = $('stage').getBoundingClientRect(), b = T.elevation.bands[floors.indexOf(k)]; if (!b) return;
+    const r = $('stage').getBoundingClientRect(), b = bands[floors.indexOf(k)]; if (!b) return;
     const l = byFloor.get(k), a = l.filter((x) => x.status === 'available').length;
     const t = $('tip'); t.innerHTML = `<b>${k}</b>Floor ${k}<br>${l.length} residences · <span class="st ${a ? 'available' : 'sold'}">${a ? `${a} available` : 'sold out'}</span>`;
     const x = Math.min(b[3] / T.elevation.w * r.width, r.width - 190); t.style.left = `${x}px`; t.style.top = `${(b[0] + b[1]) / 2 / T.elevation.h * r.height}px`; t.hidden = false;
