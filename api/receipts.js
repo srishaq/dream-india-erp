@@ -276,7 +276,9 @@ module.exports = route({
       const rc = await db.one('select id, project_id, booking_id, status, bank, instrument_no, amount, mode from receipts where id = $1', [intOr(b.id)]);
       if (!rc) throw fail(404, 'Receipt not found.');
       needProject(u, rc.project_id);
-      if (rc.status !== 'pending') throw fail(409, 'Only a receipt waiting for approval can be corrected here.');
+      // an approved one too: entries from the day before are usually approved by the bank check before anyone spots the
+      // wrong UTR or bank name (16 Dec 2026, Accounts). The amount, date and flat never change here.
+      if (!['pending', 'approved'].includes(rc.status)) throw fail(409, 'Only a receipt waiting for approval or approved can be corrected here.');
       const bank = str(b.bank, 80) || null, instrument = str(b.instrumentNo, 60) || null;
       if (instrument) {
         const twin = await db.one(`select r.id from receipts r where r.booking_id = $1 and r.id <> $4 and upper(regexp_replace(r.instrument_no, '\\s', '', 'g')) = upper(regexp_replace($2, '\\s', '', 'g')) and r.amount = $3 and r.status not in ('rejected', 'reversed', 'bounced') limit 1`, [rc.booking_id, instrument, rc.amount, rc.id]);
@@ -284,7 +286,7 @@ module.exports = route({
       }
       const ids = await require('../lib/joint-flats').partsOf(rc.id);
       await db.tx(async (t) => {
-        await t.q('update receipts set bank = $2, instrument_no = $3 where id = any($1::int[]) and status = $4', [ids.length ? ids : [rc.id], bank, instrument, 'pending']);
+        await t.q('update receipts set bank = $2, instrument_no = $3 where id = any($1::int[]) and status = $4', [ids.length ? ids : [rc.id], bank, instrument, rc.status]);
         await audit.record(t.q, { user: u, action: 'edit-ref', entity: 'receipt', entityId: rc.id, projectId: rc.project_id, before: { bank: rc.bank, instrument: rc.instrument_no }, after: { bank, instrument } });
       });
       const match = await require('../lib/cheque-match').run({ user: u, trigger: 'edit-ref' }).catch(() => null);

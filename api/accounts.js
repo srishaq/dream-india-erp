@@ -505,7 +505,7 @@ module.exports = route({
       return res.json({ ok: true });
     }
     if (b.action === 'head') {
-      need('accounts.manage');
+      if (!has(u, 'accounts.manage') && !has(u, 'accounts.heads')) throw fail(403, 'Only Head Accounts, or a login given "Add cash flow heads", adds a head.');
       const side = b.side === 'receipt' ? 'receipt' : b.side === 'payment' ? 'payment' : null, name = str(b.name, 120);
       if (!side || !name) throw fail(400, 'Choose receipt or payment and give the head a name.');
       const rate = b.tdsRate === '' || b.tdsRate == null ? null : Number(String(b.tdsRate).replace(/[%\s]/g, '')) / 100; // typed as a percentage: 1 = 1%

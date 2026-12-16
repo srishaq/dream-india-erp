@@ -67,7 +67,12 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       assert.equal((await crm('/api/receipts', { action: 'proof', id: a.id, pages: [page], name: 'x.jpg' })).status, 403);
       const w = await wing('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'HDFC Bank', instrumentNo: 'YESBN52026120812345' }); assert.equal(w.status, 200, w.error);
       await db.q("update receipts set status = 'approved' where id = $1", [a.id]);
-      assert.equal((await admin('/api/receipts', { action: 'edit-ref', id: a.id, instrumentNo: 'X1' })).status, 409);
+      // an approved receipt (yesterday's, approved by the bank check) can still have its UTR / bank corrected (16 Dec 2026)
+      const ap = await wing('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'ICICI Bank', instrumentNo: 'X1' }); assert.equal(ap.status, 200, ap.error);
+      const after = await db.one('select status, bank, instrument_no from receipts where id = $1', [a.id]);
+      assert.deepEqual([after.status, after.bank, after.instrument_no], ['approved', 'ICICI Bank', 'X1']);
+      await db.q("update receipts set status = 'rejected' where id = $1", [a.id]);
+      assert.equal((await admin('/api/receipts', { action: 'edit-ref', id: a.id, instrumentNo: 'X2' })).status, 409);
     });
     await step('a transfer without its UTR on the statement is found by name, amount and date; approved once switched on', async () => {
       const y = await db.one("insert into buyers (name, phone) values ('Zoya Shabbir Mistry', '9000000001') returning id");

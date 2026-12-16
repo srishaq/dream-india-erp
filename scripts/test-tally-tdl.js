@@ -76,6 +76,25 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.match(v('BP90002'), /<VTYPE>Payment<\/VTYPE>/); assert.match(v('BP90002'), /<LEDGER>B-1301-Anis Mohammed Shaikh<\/LEDGER>/); assert.match(v('BP90002'), /CHEQUE RETURN of BS90002/);
       assert.ok(!/BS90003/.test(f), 'a cheque never seen on the statement and not in Tally is not sent');
     });
+    await step('money between own accounts goes as one Contra; the RERA split sweep too; a lone transfer waits (16 Dec 2026)', async () => {
+      await db.q(`insert into acc_payments (book, ref_id, txn_date, bank, amount, payee, head, description, source, imported) values
+        ('signature', 'PO90070', '2026-12-09', 'Yes RERA 30% (0501)', 500000, null, null, 'TRF TO PRIME REALTORS 99907178678650', 'Bank statement auto', false),
+        ('signature', 'PO90071', '2026-12-09', 'Yes RERA Collection 100% (0700)', 300000, 'Yes RERA 30% (0501)', 'Internal transfer', 'SWEEP TO XX0501', 'Bank statement auto', false),
+        ('signature', 'PO90072', '2026-12-09', 'Yes RERA Collection 100% (0700)', 123456, null, 'Internal transfer', 'FT TO 0*92872500000999', 'Bank statement auto', false)`);
+      await db.q(`insert into acc_receipts (book, ref_id, txn_date, bank, amount, head, description, source, imported) values
+        ('signature', 'BS90077', '2026-12-10', 'Prime HDFC (8650)', 500000, null, 'NEFT FROM PRIME REALTORS 092872400000501', 'Bank statement auto', false)`);
+      const f = (await tally(`what=feed&key=${key}`)).text;
+      const v = (id) => (f.match(new RegExp(`<VOUCHER><ID>${id}</ID>[\\s\\S]*?</VOUCHER>`)) || [''])[0];
+      assert.match(v('PO90070'), /<VTYPE>Contra<\/VTYPE>/); assert.match(v('PO90070'), /<BANK>Yes RERA 30% \(0501\)<\/BANK>/); assert.match(v('PO90070'), /<LEDGER>Prime HDFC \(8650\)<\/LEDGER>/);
+      assert.ok(!/BS90077/.test(f), 'the receiving side is not sent on its own');
+      assert.match(v('PO90071'), /<VTYPE>Contra<\/VTYPE>/); assert.match(v('PO90071'), /<LEDGER>Yes RERA 30% \(0501\)<\/LEDGER>/);
+      assert.ok(!/PO90072/.test(f), 'a transfer whose other side is not in the ERP waits');
+      const a = await tally(`what=ack&key=${key}`, '<ENVELOPE><DONE>PO90070:ok;PO90071:ok;</DONE></ENVELOPE>');
+      assert.equal(a.status, 200, a.text);
+      const r = await db.one("select tally_at, contra_ref from acc_receipts where ref_id = 'BS90077'");
+      assert.ok(r.tally_at); assert.equal(r.contra_ref, 'PO90070');
+      assert.ok(!/BS90077|PO90070/.test((await tally(`what=feed&key=${key}`)).text), 'sent once');
+    });
     await step("a new buyer's money is not put on the earlier buyer's ledger (14 Dec 2026)", async () => {
       const P = await db.one("select id from projects where code = 'SIGNATURE'");
       const bld = (await db.one("insert into buildings (project_id, code, name, kind) values ($1, 'BX', 'Wing BX', 'sale') returning id", [P.id])).id;

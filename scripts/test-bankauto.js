@@ -334,6 +334,17 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.ok(pays.includes(17365.28), 'a real withdrawal is still added');
     assert.ok((r.differences || []).some((d) => /closing balance/.test(d.what) && /credit with the balance/.test(d.todo)), 'listed to check');
   });
+  const db = require('../lib/db');
+  await step('the RERA split: once switched on, 0700 sweeps to 0501 are recorded as Internal transfers to 0501, once (16 Dec 2026)', async () => {
+    await db.q("insert into settings (key, value) values ('rera-sweeps', $1) on conflict (key) do update set value = excluded.value", [{ from: '2026-10-01' }]);
+    const r1 = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank RERA 700 Ac.xlsx', data: b64(rera()) }] });
+    assert.equal(r1.status, 200, r1.error);
+    const sw = await db.q("select head, payee, amount, txn_date::text as d from acc_payments where book = 'signature' and head = 'Internal transfer'");
+    assert.deepEqual(sw.map((x) => [x.d, +x.amount, x.payee]), [['2026-10-22', 400000, 'Yes RERA 30% (0501)']]);
+    const r2 = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank RERA 700 Ac.xlsx', data: b64(rera()) }] });
+    assert.equal(r2.added.payments, 0);
+    await db.q("delete from settings where key = 'rera-sweeps'");
+  });
   console.log(`bank auto, PDC and CA: ${n} checks passed`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
