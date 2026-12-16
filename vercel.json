@@ -158,7 +158,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'self' https://dreamindiarealty.com https://*.dreamindiarealty.com https://dreamindiagroup.com https://*.dreamindiagroup.com; base-uri 'none'; form-action 'none'"
+          "value": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'self' https://dreamindiarealty.com https://*.dreamindiarealty.com https://dreamindiagroup.com https://*.dreamindiagroup.com; base-uri 'none'; form-action 'none'"
         }
       ]
     }

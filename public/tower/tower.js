@@ -99,12 +99,28 @@
     if (c) { $('mImg').src = c[0]; $('mSvg').setAttribute('viewBox', `${c[1]} ${c[2]} ${c[3]} ${c[4]}`); $('mSvg').innerHTML = f.shape ? `<polygon points="${f.shape}"/>` : ''; document.querySelector('.zoom').style.setProperty('--ar', (c[3] / c[4]).toFixed(3)); }
     const list = availAll(), i = list.findIndex((x) => x.no === no);
     $('mPrev').disabled = i <= 0 && !(i < 0 && list.length); $('mNext').disabled = i >= list.length - 1 && i >= 0;
+    const w = (T.walkthroughs || {})[`${f.wing}-${f.flat}`] || (T.walkthroughs || {})[f.type] || (T.walkthroughs || {})[String(f.type).replace(/\s+/g, '')];
+    $('mTabs').hidden = !w; $('mTabs').dataset.src = w || ''; view('plan');
     $('modal').hidden = false; $('mClose').focus();
   }
   const step = (d) => { const list = availAll(); if (!list.length) return; let i = list.findIndex((x) => x.no === openNo);
     i = i < 0 ? (d > 0 ? 0 : list.length - 1) : Math.min(Math.max(i + d, 0), list.length - 1);
     const f = list[i]; if (f.floor !== cur) show(f.floor); wing = f.wing; picked = f.no; drawPlan(); open(f.no); };
-  const close = () => { $('modal').hidden = true; openNo = null; if (lastFocus && lastFocus.focus) lastFocus.focus(); lastFocus = null; };
+  // a YouTube or Vimeo link plays in their player; anything else as a video file
+  function embed(u) {
+    let m = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/.exec(u);
+    if (m) return `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}?rel=0&autoplay=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="3D walkthrough"></iframe>`;
+    m = /vimeo\.com\/(?:video\/)?(\d+)/.exec(u);
+    if (m) return `<iframe src="https://player.vimeo.com/video/${m[1]}?autoplay=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="3D walkthrough"></iframe>`;
+    return `<video src="${esc(u)}" controls autoplay playsinline></video>`;
+  }
+  function view(v) {
+    document.querySelectorAll('#mTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    $('mZoom').hidden = v !== 'plan'; $('mWalk').hidden = v !== 'walk';
+    $('mWalk').innerHTML = v === 'walk' ? embed($('mTabs').dataset.src) : '';
+  }
+  $('mTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) view(b.dataset.v); });
+  const close = () => { view('plan'); $('modal').hidden = true; openNo = null; if (lastFocus && lastFocus.focus) lastFocus.focus(); lastFocus = null; };
   $('mClose').addEventListener('click', close);
   $('mPrev').addEventListener('click', () => step(-1)); $('mNext').addEventListener('click', () => step(1));
   $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) close(); });
