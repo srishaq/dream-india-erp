@@ -114,6 +114,7 @@ async function run(req, res, job) {
       r.autoLetters = await require('../lib/letters').sendPendingAuto().catch((e) => ({ error: e.message }));
       r.preDemand = await require('../lib/predemand').sendPending().catch((e) => ({ error: e.message })); // pre-demand notices still to email
       r.costSheets = await require('../lib/costsheet-import').runOnce().catch((e) => ({ error: e.message })); // once: Aspire's signed cost sheet figures (Rafi Sir, 12 Dec 2026)
+      r.sdr = await require('../lib/import-aspire-sdr').runOnce().catch((e) => ({ error: e.message })); // once per version: Aspire's SDR amounts sheet (17 Dec 2026)
       r.approvals = await require('../lib/staff-alerts').runApprovals().catch((e) => ({ error: e.message }));
       r.postApprovals = await require('../lib/mkt-flow').approvalsDue().catch((e) => ({ error: e.message })); // posts in review: one-tap approval to Management
       r.socialPosts = await require('../lib/mkt-flow').publishDue().catch((e) => ({ error: e.message })); // approved posts that are due: Instagram and Facebook
