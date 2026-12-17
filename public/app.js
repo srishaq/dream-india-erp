@@ -354,6 +354,7 @@
   const PAGES = [
     { key: 'home', label: 'Home', show: () => true },
     { key: 'mgmt', label: 'Management dashboard', show: () => can('mgmt.view') },
+    { key: 'waiting', label: 'Waiting for approval', show: () => me.role === 'admin' || me.username === 'sameer' },
     { key: 'mkthub', label: 'Marketing', show: () => anyOf('marketing.view', 'tm.view', 'tm.manage', 'tm.entry', 'tm.sheets', 'tm.callers') },
     { key: 'marketing', label: 'Campaigns & leads', show: () => can('marketing.view'), sub: true },
     { key: 'telemarketing', label: 'Telemarketing', show: () => anyOf('tm.view', 'tm.manage', 'tm.entry', 'tm.sheets', 'tm.callers'), sub: true },
@@ -561,7 +562,7 @@
     if ($('#projAdd')) $('#projAdd').onclick = newProject;
     if (page === 'reg-cancellations' && arg !== 'full' && anyOf('accounts.view', 'audit.tabs')) { try { await cancelledView(); } catch (e) { pageErr(e); } return; }
     if (/^reg-/.test(page || '') && (can('accounts.view') || (can('audit.tabs') && ['reg-recon', 'reg-cancellations'].includes(page)))) { try { await accRegister(page.slice(4)); } catch (e) { pageErr(e); } return; }
-    const fn = { mkthub, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, intercompany: icPage, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
+    const fn = { mkthub, waiting: waitingPage, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, intercompany: icPage, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
     const key = DETAIL[page] && arg ? page : cur.key;
     try { await fn[key](arg ? +arg : undefined); } catch (e) { pageErr(e); }
   }
@@ -712,13 +713,31 @@
   }
   // Sameer (the approver) sees, on opening the ERP, everything waiting for his approval, and approves it right here
   // (Rafi Sir, 11 Dec 2026): material requests from the site, and bills with the date to pay them on
+  // On Home only a one-line strip with the count; the list itself is on its own page, Waiting for approval (#/waiting)
+  // (Rafi Sir, 17 Dec 2026: "move all these to a tab waiting for approval, they all show on my home page")
+  async function waitingList() {
+    const P = await fetch('/api/me?purchase=1', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!P || !P.can || !P.can.approve || !(P.can.isApprover || me.role === 'admin')) return null;
+    const all = Object.values(P.orders || {});
+    return { P, reqs: all.filter((o) => o.status === 'pending_approval'), bills: all.filter((o) => o.status === 'bill_approval' && o.bill) };
+  }
+  async function waitingStrip() {
+    const box = $('#waitAppr'); if (!box) return;
+    const W = await waitingList(); if (!W || !(W.reqs.length + W.bills.length)) { box.innerHTML = ''; return; }
+    const parts = [W.reqs.length && `${W.reqs.length} material request${W.reqs.length > 1 ? 's' : ''}`, W.bills.length && `${W.bills.length} bill${W.bills.length > 1 ? 's' : ''} for payment`].filter(Boolean);
+    box.innerHTML = `<a class="panel" href="#/waiting" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 16px;padding:14px 16px;text-decoration:none;color:inherit">
+      <span><b>Waiting for your approval (${W.reqs.length + W.bills.length})</b><br><span class="small muted">${parts.join(' · ')}</span></span><span class="btn">Open</span></a>`;
+  }
+  async function waitingPage() {
+    $('#page').innerHTML = heroHtml('Approvals', 'Waiting for your approval', 'Material requests from the site, and bills with the date to pay them on.', ['#/home', 'Home']) + '<div class="hm"><div id="waitAppr"><p class="muted">Loading…</p></div></div>';
+    return waitingApprovals();
+  }
   async function waitingApprovals() {
     const box = $('#waitAppr'); if (!box) return;
-    const P = await fetch('/api/me?purchase=1', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (!P || !P.can || !P.can.approve || !(P.can.isApprover || me.role === 'admin')) return;
-    const all = Object.values(P.orders || {});
-    const reqs = all.filter((o) => o.status === 'pending_approval'), bills = all.filter((o) => o.status === 'bill_approval' && o.bill);
-    if (!reqs.length && !bills.length) { box.innerHTML = ''; return; }
+    const W = await waitingList();
+    if (!W) { box.innerHTML = '<p class="muted">Approvals are for the approvers.</p>'; return; }
+    const { P, reqs, bills } = W;
+    if (!reqs.length && !bills.length) { box.innerHTML = '<p class="muted">Nothing is waiting for your approval.</p>'; return; }
     const its = (o) => (o.items && o.items.length ? o.items.map((i) => `${i.spec} ${i.qty}`).join(', ') : `${o.spec || ''} ${o.qty || ''}`) + ' ' + (o.unit || '');
     const row = (o, bill) => `<div class="panel" style="margin:0 0 8px;padding:12px 14px" data-wa="${esc(o.id)}">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
@@ -726,7 +745,7 @@
         <div class="actions" style="margin:0;align-items:center">${bill ? `<label class="small" style="margin:0">Pay on <input type="date" data-pay style="width:auto"></label>` : ''}
           <button data-ok>${bill ? 'Approve for payment' : 'Approve'}</button><button class="ghost" data-no>${bill ? 'Send back' : 'Reject'}</button><a class="btn ghost" href="/purchase">Open</a></div></div>
       <p class="small" data-msg style="margin:6px 0 0"></p></div>`;
-    box.innerHTML = `<section class="hgroup"><h2>Waiting for your approval (${reqs.length + bills.length})</h2>
+    box.innerHTML = `<section class="hgroup"><h2>${reqs.length + bills.length} waiting</h2>
       ${reqs.length ? `<p class="small muted" style="margin:0 0 6px">Material requests from the site</p>${reqs.map((o) => row(o, false)).join('')}` : ''}
       ${bills.length ? `<p class="small muted" style="margin:8px 0 6px">Bills to approve for payment</p>${bills.map((o) => row(o, true)).join('')}` : ''}</section>`;
     box.onclick = async (e) => {
@@ -773,7 +792,7 @@
         <section class="hgroup"><h2>Projects</h2><div class="tiles five">${projTiles.map(tile).join('') || '<p class="muted">No projects yet.</p>'}</div></section>
         ${sample}
       </div>`;
-    waitingApprovals().catch(() => null);
+    waitingStrip().catch(() => null);
     if ($('#loadSample')) $('#loadSample').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'Loading… (about 20 seconds)'; try { const r = await api('/api/sample', { action: 'load', projectId: proj }); toast(`Loaded ${r.units} units, ${r.bookings} bookings, ${r.demands} demands and ${r.receipts} receipts.`); home(); } catch (x) { e.target.disabled = false; e.target.textContent = 'Load sample data'; alert(x.message); } };
     if ($('#clearSample')) $('#clearSample').onclick = async (e) => { if (!confirm('Remove all sample units, bookings, demands and receipts for this project?')) return; e.target.disabled = true; try { await api('/api/sample', { action: 'clear', projectId: proj }); home(); } catch (x) { e.target.disabled = false; alert(x.message); } };
   }
