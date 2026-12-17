@@ -187,6 +187,29 @@ wb.save(sys.argv[1])`, xl]);
     assert.equal(t.av, 5559325); assert.equal(t.gst, 502458);
     assert.ok(await db.one('select id from receipts where id = $1', [er.id]));
   });
+  await step('SDR sheet: each payment becomes a receipt split stamp duty / registration / legal; not added twice; unbooked flats listed', async () => {
+    const xl = require('path').join(require('os').tmpdir(), `sdr-${process.pid}.xlsx`);
+    require('child_process').execFileSync('python3', ['-c', `
+import openpyxl,sys,datetime
+wb=openpyxl.Workbook(); ws=wb.active
+ws.append(['SR.NO.','FLAT NO.','SDR AMOUNT','Registration','Legal & Documentation','total','Date'])
+ws.append([1,202,656000,30000,35000,721000,'12/7/2025'])
+ws.append([2,203,500000,None,None,500000,datetime.datetime(2025,7,28)])
+ws.append([None,203,139000,None,None,139000,'7/30/2025'])
+ws.append([3,9999,1000,None,None,1000,'1/1/2026'])
+wb.save(sys.argv[1])`, xl]);
+    const fileB64 = require('fs').readFileSync(xl).toString('base64');
+    const pv = await admin('/api/import', { action: 'aspire-sdr-preview', projectId: asp.id, fileB64, fileName: 'SDR amount.xlsx' });
+    assert.equal(pv.status, 200, pv.error); assert.equal(pv.toAdd, 3); assert.deepEqual(pv.noBooking, ['A-9999']); assert.equal(pv.amount, 721000 + 639000);
+    assert.equal(pv.add[0].date, '2025-12-07');
+    const c = await admin('/api/import', { action: 'aspire-sdr-commit', projectId: asp.id, fileB64, fileName: 'SDR amount.xlsx' });
+    assert.equal(c.status, 200, c.error); assert.equal(c.added, 3);
+    const sp = await db.q(`select s.head, s.amount::float as a from receipts r join receipt_splits s on s.receipt_id = r.id join bookings k on k.id = r.booking_id join units u on u.id = k.unit_id
+      where u.unit_no = 'A-202' and u.project_id = $1 and r.import_key like 'aspire-sdr:%' order by s.head`, [asp.id]);
+    assert.deepEqual(sp.map((x) => [x.head, x.a]), [['other', 35000], ['registration', 30000], ['stamp_duty', 656000]]);
+    const again = await admin('/api/import', { action: 'aspire-sdr-commit', projectId: asp.id, fileB64, fileName: 'SDR amount.xlsx' });
+    assert.equal(again.added, 0);
+  });
   console.log(`${n} passed`);
   server.close?.(); await db.end?.(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

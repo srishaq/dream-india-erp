@@ -225,6 +225,28 @@ module.exports = route({
       const { plan: pl, ...rest } = out;
       return res.json({ ok: true, file: name, checks: pl.checks, ...rest });
     }
+    // the stamp duty, registration and legal charges buyers paid, from the Aspire CRM "SDR amount" sheet (17 Dec 2026)
+    if (b.action === 'aspire-sdr-preview' || b.action === 'aspire-sdr-commit') {
+      const prj = await db.one('select code from projects where id = $1', [projectId]);
+      if (prj?.code !== 'ASPIRE') throw fail(400, 'This import is for Dream Aspire only.');
+      const SDR = require('../lib/import-aspire-sdr');
+      let buf, name;
+      if (b.fileB64) { buf = Buffer.from(String(b.fileB64), 'base64'); name = String(b.fileName || 'uploaded workbook').slice(0, 200); }
+      else {
+        const drive = require('../lib/drive');
+        const files = (await drive.statementFiles([require('../lib/custdocs-import').FOLDER('ASPIRE')]).catch((e) => { throw fail(400, `Could not open the Aspire CRM documents folder on Drive: ${e.message}.`); }))
+          .filter((f) => /^sdr\s*amount/i.test(f.name) && /\.xlsx?$/i.test(f.name));
+        if (!files.length) throw fail(400, 'No "SDR amount" workbook in the Aspire CRM documents folder.');
+        buf = await drive.download(files[0]); name = `${files[0].name} (Drive, ${String(files[0].modifiedTime || '').slice(0, 10)})`;
+      }
+      let parsed; try { parsed = SDR.parse(require('../lib/xlsx').read(buf)); } catch (e) { throw fail(400, e.message); }
+      if (b.action === 'aspire-sdr-preview') {
+        const p = await SDR.plan(db.q, parsed, projectId);
+        return res.json({ file: name, ...parsed.summary, toAdd: p.add.length, amount: p.amount, alreadyIn: p.dup, noBooking: p.noBooking, issues: p.issues, add: p.add.map(({ booking, ...x }) => x) });
+      }
+      if (!require('../lib/changes').isApprover(u)) throw fail(403, 'Only an approver saves these receipts.');
+      return res.json({ ok: true, file: name, ...(await db.tx((t) => SDR.commit(t, parsed, { projectId, user: u, source: name }))) });
+    }
     if (b.action === 'aspire-contacts-preview' || b.action === 'aspire-contacts-commit') {
       const prj = await db.one('select code from projects where id = $1', [projectId]);
       if (prj?.code !== 'ASPIRE') throw fail(400, 'This import is for Dream Aspire only.');
