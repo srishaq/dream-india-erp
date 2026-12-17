@@ -4985,7 +4985,7 @@
 
   async function accSetup() {
     const [d, imp] = await Promise.all([api('/api/accounts?view=lists'), api('/api/accounts?view=import')]);
-    $('#page').innerHTML = `<div class="page-head"><div><h1>Banks, heads &amp; import</h1><p class="muted">Cash flow heads and bank accounts are set up here only. Head Accounts and Mrunali add a new head when one is needed (Rafi Sir, 14 Dec 2026). The head map decides the cash flow section, TDS section and rate, and whether a payment needs a bill.</p></div></div>
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Banks, heads &amp; import</h1><p class="muted">Cash flow heads and bank accounts are set up here only. Head Accounts, Mrunali and Dixita add a new head when one is needed (Rafi Sir, 14 and 17 Dec 2026). The head map decides the cash flow section, TDS section and rate, and whether a payment needs a bill.</p></div></div>
       <div class="panel" id="tlink"><h2>Tally link</h2><p class="muted small">Loading…</p></div>
       ${imp.can && imp.can.manage ? `<div class="panel" id="tsync"><h2>Sync with Tally</h2>
         <p class="muted">Makes Receipts, Payments Out and Journals the same as Tally for one period. In Tally: Display → Account Books → Receipt Register, Payment Register, Contra Register and Journal Register, each "Detailed", for the <b>same period</b> (F2), then Export to Excel. Upload all four here.</p>
