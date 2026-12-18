@@ -273,9 +273,18 @@ module.exports = route({
     if (b.action === 'edit-ref') {
       // after entry, only Accounts, the approvers and the CRM wing managers correct it (Rafi Sir, 14 Dec 2026)
       if (!has(u, 'receipt.approve') && !has(u, 'receipt.fix')) throw fail(403, 'Only Accounts and the CRM wing managers can correct a receipt\'s proof or bank / UTR. Ask them.');
-      const rc = await db.one('select id, project_id, booking_id, status, bank, instrument_no, amount, mode from receipts where id = $1', [intOr(b.id)]);
+      const rc = await db.one('select id, project_id, booking_id, status, bank, instrument_no, amount, mode, received_on::text as received_on from receipts where id = $1', [intOr(b.id)]);
       if (!rc) throw fail(404, 'Receipt not found.');
       needProject(u, rc.project_id);
+      // the date paid, on a receipt still waiting: entered wrongly (12 Dec for a 28 Nov transfer), it never meets its bank
+      // line and stays waiting (CRM wing managers' videos, 18 Dec 2026). Not on an approved receipt: that date is the bank's.
+      let date = rc.received_on;
+      if (b.receivedOn && String(b.receivedOn) !== rc.received_on) {
+        if (rc.status !== 'pending') throw fail(409, 'The date can be corrected only on a receipt still waiting for approval.');
+        const d = String(b.receivedOn); const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || isNaN(Date.parse(d)) || d > today || d < '2015-01-01') throw fail(400, 'Give the date the money was paid (not in the future).');
+        date = d;
+      }
       // an approved one too: entries from the day before are usually approved by the bank check before anyone spots the
       // wrong UTR or bank name (16 Dec 2026, Accounts). The amount, date and flat never change here.
       if (!['pending', 'approved'].includes(rc.status)) throw fail(409, 'Only a receipt waiting for approval or approved can be corrected here.');
@@ -286,8 +295,8 @@ module.exports = route({
       }
       const ids = await require('../lib/joint-flats').partsOf(rc.id);
       await db.tx(async (t) => {
-        await t.q('update receipts set bank = $2, instrument_no = $3 where id = any($1::int[]) and status = $4', [ids.length ? ids : [rc.id], bank, instrument, rc.status]);
-        await audit.record(t.q, { user: u, action: 'edit-ref', entity: 'receipt', entityId: rc.id, projectId: rc.project_id, before: { bank: rc.bank, instrument: rc.instrument_no }, after: { bank, instrument } });
+        await t.q('update receipts set bank = $2, instrument_no = $3, received_on = $5 where id = any($1::int[]) and status = $4', [ids.length ? ids : [rc.id], bank, instrument, rc.status, date]);
+        await audit.record(t.q, { user: u, action: 'edit-ref', entity: 'receipt', entityId: rc.id, projectId: rc.project_id, before: { bank: rc.bank, instrument: rc.instrument_no, date: rc.received_on }, after: { bank, instrument, date } });
       });
       const match = await require('../lib/cheque-match').run({ user: u, trigger: 'edit-ref' }).catch(() => null);
       const now = await db.one('select status, bank_match from receipts where id = $1', [rc.id]);

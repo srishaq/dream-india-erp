@@ -66,9 +66,14 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       assert.equal((await crm('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'X' })).status, 403);
       assert.equal((await crm('/api/receipts', { action: 'proof', id: a.id, pages: [page], name: 'x.jpg' })).status, 403);
       const w = await wing('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'HDFC Bank', instrumentNo: 'YESBN52026120812345' }); assert.equal(w.status, 200, w.error);
+      // the date paid, wrongly entered, is corrected while the receipt waits (18 Dec 2026); never a future date
+      const dw = await wing('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'HDFC Bank', instrumentNo: 'YESBN52026120812345', receivedOn: '2026-11-28' }); assert.equal(dw.status, 200, dw.error);
+      assert.equal(String((await db.one('select received_on::text as d from receipts where id = $1', [a.id])).d), '2026-11-28');
+      assert.equal((await wing('/api/receipts', { action: 'edit-ref', id: a.id, receivedOn: '2099-01-01' })).status, 400);
       await db.q("update receipts set status = 'approved' where id = $1", [a.id]);
       // an approved receipt (yesterday's, approved by the bank check) can still have its UTR / bank corrected (16 Dec 2026)
       const ap = await wing('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'ICICI Bank', instrumentNo: 'X1' }); assert.equal(ap.status, 200, ap.error);
+      assert.equal((await wing('/api/receipts', { action: 'edit-ref', id: a.id, bank: 'ICICI Bank', instrumentNo: 'X1', receivedOn: '2026-11-20' })).status, 409); // approved: the date is the bank's
       const after = await db.one('select status, bank, instrument_no from receipts where id = $1', [a.id]);
       assert.deepEqual([after.status, after.bank, after.instrument_no], ['approved', 'ICICI Bank', 'X1']);
       await db.q("update receipts set status = 'rejected' where id = $1", [a.id]);
