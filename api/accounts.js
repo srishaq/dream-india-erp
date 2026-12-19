@@ -188,6 +188,19 @@ module.exports = route({
       if (reg.readOnly) throw fail(400, `${reg.title} change only through Tally (Sync with Tally).`);
       const id = intOr(b.id);
       if (b.reg === 'pdc' && b.data) require('../lib/pdc-math').fill(b.data); // GST, TDS and the cheque from the bill amount, where left empty
+      // a login that adds cash flow heads can type a new one straight into the entry: it is added as a head (19 Dec 2026,
+      // Dixita: "Investment From Other Projects is not on the list"). Others still pick from the list.
+      if (b.data && (has(u, 'accounts.manage') || has(u, 'accounts.heads'))) {
+        const L = await acc.lists();
+        for (const c of reg.cols.filter((c) => c.list === 'receiptHead' || c.list === 'paymentHead2')) {
+          const v = str(b.data[c.key], 120); if (!v) continue;
+          const allowed = L[c.list] || [];
+          if (allowed.includes(acc.canonical(allowed, v))) continue;
+          const side = c.list === 'receiptHead' ? 'receipt' : 'payment';
+          await db.q(`insert into acc_heads (book, side, name, note, active) values ('${acc.BOOK}', $1, $2, $3, true) on conflict (book, side, name) do update set active = true`, [side, v, `Added while entering ${reg.title} by ${u.name || u.username}`]);
+          await audit.record(db.q, { user: u, action: 'head', entity: 'acc-head', entityId: `${side}:${v}`, after: { side, name: v, from: 'entry' } });
+        }
+      }
       const data = await acc.cleanRow(b.reg, b.data || {}, { partial: !!id });
       // Receipts and Payments Out come from the bank statements (Mrunali, 21 Nov 2026): a new row by hand only for cash,
       // which is on no statement. Admin can still add one when a statement line is truly missing (it is logged).

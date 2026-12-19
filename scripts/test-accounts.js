@@ -46,7 +46,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
   await step('a receipt is entered with the next Receipt ID; unit format and heads are checked', async () => {
     const base = { txn_date: '2026-10-25', bank: 'Yes RERA Collection 100% (0700)', amount: '2,00,000', head: 'Receipts From Customers', payment_head: 'AV', unit_no: 'a-1002', payer_type: 'Current buyer', cheque_status: 'Cleared' };
     assert.equal((await admin('/api/accounts', { action: 'save', reg: 'receipts', data: { ...base, unit_no: 'A1002' } })).status, 400);
-    assert.equal((await admin('/api/accounts', { action: 'save', reg: 'receipts', data: { ...base, head: 'Something New' } })).status, 400);
+    // a head not on the list is refused for a login that cannot add heads (Head Accounts adds it as they type: see below)
     const r = await admin('/api/accounts', { action: 'save', reg: 'receipts', data: base });
     assert.equal(r.ok, true, r.error); assert.equal(r.ref_id, 'BL00007'); newId = r.id;
     const l = await admin('/api/accounts?reg=receipts&q=BL00007'); assert.equal(l.rows[0].unit_no, 'A-1002'); assert.equal(Number(l.rows[0].amount), 200000);
@@ -162,6 +162,19 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     // a vendor's payment is closed only with the bill: total with GST and the TDS (23 Nov 2026)
     const no = await admin('/api/accounts', { action: 'save', reg: 'payments', data: { txn_date: '2026-10-28', bank: 'Yes RERA Collection 100% (0700)', amount: '5,000', head: 'RMC', payee: 'Other RMC' } });
     assert.equal(no.status, 400); assert.match(no.error, /needs the vendor's bill/);
+    // a login that adds heads types a new cash flow head straight into the entry; the head is added (19 Dec 2026)
+    {
+      const auth = require('../lib/auth'), db = require('../lib/db');
+      await db.q("insert into users (username, name, role, password_hash, all_projects, extra_perms) values ('headsx', 'headsx', 'accounts', $1, true, '{accounts.heads}'), ('plainx', 'plainx', 'accounts', $1, true, '{}')", [auth.hashPassword('pass-word-123')]);
+      await db.q("insert into acc_heads (book, side, name) values ('signature', 'payment', 'Existing Head') on conflict do nothing");
+      const hx = client(); await hx('/api/session', { action: 'login', username: 'headsx', password: 'pass-word-123' });
+      const px = client(); await px('/api/session', { action: 'login', username: 'plainx', password: 'pass-word-123' });
+      const row = { txn_date: '2026-10-28', bank: 'Yes RERA Collection 100% (0700)', amount: '25,000', head: 'Brand New Head 19 Dec', payee: 'Someone' };
+      const made = await admin('/api/accounts', { action: 'save', reg: 'payments', data: { ...row, head: 'Existing Head' } }); assert.equal(made.ok, true, made.error); // as the bank statement brings it in
+      const no2 = await px('/api/accounts', { action: 'save', reg: 'payments', id: made.id, data: { head: row.head } }); assert.equal(no2.status, 400); assert.match(no2.error, /not on the list/);
+      const ok2 = await hx('/api/accounts', { action: 'save', reg: 'payments', id: made.id, data: { head: row.head } }); assert.equal(ok2.status, 200, ok2.error);
+      assert.ok(await db.one("select 1 from acc_heads where side = 'payment' and name = 'Brand New Head 19 Dec'"));
+    }
     // an expense head like marketing: under Rs 50,000 no invoice is needed (paid by card); 50,000 and above it is (17 Dec 2026)
     await require('../lib/db').q("insert into acc_heads (book, side, name, needs_bill, bill_exempt_below) values ('signature', 'payment', 'Marketing Test', true, 50000) on conflict do nothing");
     assert.equal((await admin('/api/accounts', { action: 'save', reg: 'payments', data: { txn_date: '2026-10-28', bank: 'Yes RERA Collection 100% (0700)', amount: '12,500', head: 'Marketing Test', payee: 'Card spend' } })).ok, true);
