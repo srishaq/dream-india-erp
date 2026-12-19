@@ -367,6 +367,7 @@
     { key: 'slums', label: 'Slum register', show: () => anyOf('mgmt.view', 'accounts.view', 'masters.edit') && !!proj, sub: true },
     { key: 'targets', label: 'Sales targets', show: () => anyOf('reports.view', 'leads.all', 'inventory.view') && !!proj },
     { key: 'training', label: 'Training videos', show: () => true },
+    { key: 'help', label: 'Help', show: () => true },
     { group: 'CRM' },
     // one tile per job (from Zuri, 27 Nov 2026): each opens its first page, with the others as tabs on top (HUBS below)
     { key: 'sc-today', label: 'Today', sub: true, show: () => hubOn('sc-today'), href: () => hubHref('sc-today') },
@@ -562,7 +563,7 @@
     if ($('#projAdd')) $('#projAdd').onclick = newProject;
     if (page === 'reg-cancellations' && arg !== 'full' && anyOf('accounts.view', 'audit.tabs')) { try { await cancelledView(); } catch (e) { pageErr(e); } return; }
     if (/^reg-/.test(page || '') && (can('accounts.view') || (can('audit.tabs') && ['reg-recon', 'reg-cancellations'].includes(page)))) { try { await accRegister(page.slice(4)); } catch (e) { pageErr(e); } return; }
-    const fn = { mkthub, waiting: waitingPage, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, intercompany: icPage, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
+    const fn = { mkthub, help: helpPage, waiting: waitingPage, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, intercompany: icPage, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
     const key = DETAIL[page] && arg ? page : cur.key;
     try { await fn[key](arg ? +arg : undefined); } catch (e) { pageErr(e); }
   }
@@ -715,6 +716,56 @@
   // (Rafi Sir, 11 Dec 2026): material requests from the site, and bills with the date to pay them on
   // On Home only a one-line strip with the count; the list itself is on its own page, Waiting for approval (#/waiting)
   // (Rafi Sir, 17 Dec 2026: "move all these to a tab waiting for approval, they all show on my home page")
+  // Help (19 Dec 2026): ask how to do something, answered from the ERP's rules; report a real problem with a screenshot.
+  // Nothing here goes to Rafi Sir: the morning check works through the open reports.
+  const shrink = (file) => new Promise((ok, no) => {
+    if (!file) return ok(null);
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = () => no(new Error('That file is not a picture.')); img.src = url;
+  });
+  async function helpPage() {
+    $('#page').innerHTML = heroHtml('Help', 'Ask, or report a problem', 'Ask how to do something in the ERP and get the answer straight away. If something is broken, report it here with a screenshot: it is looked at every morning.', ['#/home', 'Home']) +
+      `<div class="hm"><section class="panel"><h2>Ask a question</h2>
+        <textarea id="hq" rows="3" placeholder="For example: a new vendor sent an invoice. Do I create an expense ledger in Tally?"></textarea>
+        <label class="small muted">Screenshot (optional)</label><input type="file" id="hqi" accept="image/*">
+        <div class="actions"><button id="hqGo">Ask</button></div><div id="hqA"></div></section>
+      <section class="panel"><h2>Report a problem</h2><p class="small muted">An error that blocks your work, a wrong number, or an entry that did not reach Tally. Do not fix it in Tally and do not message Rafi Sir: report it here.</p>
+        <textarea id="hr" rows="3" placeholder="What happened, and the entry number or flat"></textarea>
+        <label class="small muted">Screenshot</label><input type="file" id="hri" accept="image/*">
+        <div class="actions"><button id="hrGo">Send</button></div></section>
+      <section class="panel"><h2>My reports</h2><div id="hMine"><p class="muted">Loading…</p></div></section><div id="hAll"></div></div>`;
+    $('#hqGo').onclick = async () => {
+      const q = $('#hq').value.trim(); if (!q) return;
+      $('#hqGo').disabled = true; $('#hqA').innerHTML = '<p class="muted">Thinking…</p>';
+      try { const r = await api('/api/help', { action: 'ask', question: q, image: await shrink($('#hqi').files[0]) });
+        $('#hqA').innerHTML = `<div class="note" style="white-space:pre-wrap;margin-top:10px">${esc(r.answer)}</div><p class="small muted">Still stuck? Report it below.</p>`; }
+      catch (e) { $('#hqA').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+      $('#hqGo').disabled = false;
+    };
+    $('#hrGo').onclick = async () => {
+      const t = $('#hr').value.trim(); if (!t) return;
+      $('#hrGo').disabled = true;
+      try { await api('/api/help', { action: 'report', text: t, page: location.hash, image: await shrink($('#hri').files[0]) }); $('#hr').value = ''; $('#hri').value = ''; toast('Sent. It is looked at every morning.'); listHelp(); }
+      catch (e) { alert(e.message); }
+      $('#hrGo').disabled = false;
+    };
+    listHelp();
+  }
+  async function listHelp() {
+    const row = (r, close) => `<tr><td>${fmtD(r.created_at)}</td>${close ? `<td>${esc(r.by_name || r.username || '')}</td>` : ''}<td style="white-space:pre-wrap">${esc(r.text)}${r.has_image ? ` <a href="#" data-himg="${r.id}">screenshot</a>` : ''}</td>
+      <td>${r.status === 'open' ? 'open' : 'closed'}${r.note ? `<br><span class="small muted">${esc(r.note)}</span>` : ''}</td>${close ? `<td><button class="ghost small" data-hclose="${r.id}">Close…</button></td>` : ''}</tr>`;
+    const m = await api('/api/help');
+    $('#hMine').innerHTML = m.rows.length ? `<div class="table-wrap"><table class="tbl small"><tr><th>Date</th><th>Problem</th><th>Status</th></tr>${m.rows.map((r) => row(r)).join('')}</table></div>` : '<p class="muted">None.</p>';
+    if (m.canAll) {
+      const a = await api('/api/help?all=1');
+      $('#hAll').innerHTML = `<section class="panel"><h2>Open reports from everyone (${a.rows.length})</h2>${a.rows.length ? `<div class="table-wrap"><table class="tbl small"><tr><th>Date</th><th>By</th><th>Problem</th><th>Status</th><th></th></tr>${a.rows.map((r) => row(r, true)).join('')}</table></div>` : '<p class="muted">None.</p>'}</section>`;
+    }
+    document.querySelectorAll('[data-himg]').forEach((x) => (x.onclick = async (e) => { e.preventDefault(); const r = await api('/api/help?image=' + x.dataset.himg); const w = window.open(); if (w) w.document.write(`<img src="${r.image}" style="max-width:100%">`); }));
+    document.querySelectorAll('[data-hclose]').forEach((x) => (x.onclick = () => dialog('<h2>Close this report</h2><label>What was done (the person sees this)</label><textarea name="note" rows="3"></textarea>',
+      async (y) => { await api('/api/help', { action: 'close', id: +x.dataset.hclose, note: y.note }); toast('Closed.'); listHelp(); })));
+  }
   async function waitingList() {
     const P = await fetch('/api/me?purchase=1', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!P || !P.can || !P.can.approve || !(P.can.isApprover || me.role === 'admin')) return null;
