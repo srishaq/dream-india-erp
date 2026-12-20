@@ -720,10 +720,17 @@
   // Nothing here goes to Rafi Sir: the morning check works through the open reports.
   const shrink = (file) => new Promise((ok, no) => {
     if (!file) return ok(null);
-    const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85)); };
-    img.onerror = () => no(new Error('That file is not a picture.')); img.src = url;
+    // read as a data: address (the page's security rules allow data: pictures, not blob: ones; 20 Dec 2026)
+    const fr = new FileReader();
+    fr.onerror = () => no(new Error('That file could not be read.'));
+    fr.onload = () => {
+      const img = new Image();
+      img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.85)); };
+      img.onerror = () => no(new Error('That file is not a picture (use a PNG or JPG screenshot).'));
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
   });
   async function helpPage() {
     $('#page').innerHTML = heroHtml('Help', 'Ask, or report a problem', 'Ask how to do something in the ERP and get the answer straight away. If something is broken, report it here with a screenshot: it is looked at every morning.', ['#/home', 'Home']) +
