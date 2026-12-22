@@ -392,19 +392,30 @@ module.exports = route({
       const from = D.test(String(b.from || '')) ? b.from : null, to = D.test(String(b.to || '')) ? b.to : null;
       if (!from || !to || from > to) throw fail(400, 'Choose the dates (from and to).');
       const raw = (await TF.rows({ from, to, manual: true })).filter((v) => !v.tally_at && !v.cancelled);
-      const list = await T.ledgerFor(TF.mapped(raw, (await TF.settings()).ledgerMap));
+      const list0 = await T.ledgerFor(TF.mapped(raw, (await TF.settings()).ledgerMap));
+      // Tally's Import stops at a ledger it does not have (22 Dec 2026: "Ledger 'Flat - GST' does not exist"): such an
+      // entry goes to ERP Suspense, to be moved by journal in Tally; an entry whose bank Tally does not have is held back
+      const tn = new Set((await T.tallyNames()).names || []);
+      const list = [], held = [];
+      for (const v of list0) {
+        if (tn.size && !tn.has(v.bank)) { held.push(v); continue; }
+        if (tn.size && !tn.has(v.ledger)) list.push({ ...v, ledger: 'ERP Suspense', erpLedger: v.ledger, description: [`ERP ledger: ${v.ledger}`, v.description].filter(Boolean).join(' | ') });
+        else list.push(v);
+      }
       const last = await db.one('select value from settings where key = $1', [KEY]);
       if (b.action === 'tally-entries') {
         const byDay = {}; for (const v of list) { const d = String(v.txn_date).slice(0, 10); byDay[d] = byDay[d] || { day: d, n: 0, amount: 0 }; byDay[d].n++; byDay[d].amount += Number(v.amount) || 0; }
         return res.json({ n: list.length, days: Object.values(byDay).sort((a, c) => a.day.localeCompare(c.day)),
-          rows: list.slice(0, 500).map((v) => ({ id: v.ref_id, date: String(v.txn_date).slice(0, 10), type: v.vtype, bank: v.bank, ledger: v.ledger, amount: Number(v.amount) || 0 })),
+          rows: list.slice(0, 500).map((v) => ({ id: v.ref_id, date: String(v.txn_date).slice(0, 10), type: v.vtype, bank: v.bank, ledger: v.ledger, erpLedger: v.erpLedger || null, amount: Number(v.amount) || 0 })),
+          suspense: list.filter((v) => v.erpLedger).length,
+          held: held.map((v) => ({ id: v.ref_id, date: String(v.txn_date).slice(0, 10), type: v.vtype, bank: v.bank, amount: Number(v.amount) || 0 })),
           last: last ? { at: last.value.at, by: last.value.by, n: (last.value.ids || []).length, from: last.value.from, to: last.value.to, done: last.value.done || null } : null });
       }
       if (!list.length) throw fail(400, 'Every entry of those days is already in Tally.');
       await TF.notePull(list.length, raw);
       await db.q("insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [KEY, JSON.stringify({ at: new Date().toISOString(), by: u.name, from, to, ids: list.map((v) => v.ref_id) })]);
       await audit.record(db.q, { user: u, action: 'tally-entries-file', entity: 'tally', entityId: book, after: { from, to, n: list.length } });
-      return res.json({ ok: true, n: list.length, name: `ERP entries for Tally ${from} to ${to}.xml`, xml: TF.xml(list, (await TF.settings()).company) });
+      return res.json({ ok: true, n: list.length, name: `ERP entries for Tally ${from} to ${to}.xml`, xml: TF.xml(list, (await TF.settings()).company, { suspense: list.some((v) => v.erpLedger) }) });
     }
     if (b.action === 'tally-sent') {
       if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');

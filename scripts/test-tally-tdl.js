@@ -99,11 +99,19 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       await db.q(`insert into acc_payments (book, ref_id, txn_date, bank, amount, payee, head, description, source, imported, tally_pulled_at) values
         ('signature', 'PO90090', '2026-12-02', 'Yes RERA 30% (0501)', 3333, 'Vendor Z', 'Marketing', 'before start', 'Bank statement auto', false, null),
         ('signature', 'PO90091', '2026-12-06', 'Yes RERA 30% (0501)', 4444, 'Vendor Z', 'Marketing', 'fetched never confirmed', 'Bank statement auto', false, now())`);
+      const keep = await db.one("select value from settings where key = 'tally-ledgers'"); await db.q("delete from settings where key = 'tally-ledgers'");
       const e = await admin('/api/accounts', { action: 'tally-entries', from: '2026-12-01', to: '2026-12-06' });
       assert.equal(e.status, 200, e.error);
       assert.ok(e.rows.some((x) => x.id === 'PO90090') && e.rows.some((x) => x.id === 'PO90091'), JSON.stringify(e.rows.map((x) => x.id)));
       const f = await admin('/api/accounts', { action: 'tally-entries-file', from: '2026-12-01', to: '2026-12-06' });
       assert.equal(f.status, 200, f.error); assert.match(f.xml, /REMOTEID="DIERP-PO90091"/); assert.match(f.xml, /<TALLYREQUEST>Import Data<\/TALLYREQUEST>/);
+      // a ledger Tally does not have goes to ERP Suspense instead of stopping the import; an unknown bank is held back
+      await db.q("insert into settings (key, value) values ('tally-ledgers', $1) on conflict (key) do update set value = excluded.value", [{ names: ['Yes RERA 30% (0501)'] }]);
+      const s1 = await admin('/api/accounts', { action: 'tally-entries', from: '2026-12-01', to: '2026-12-06' });
+      const z = s1.rows.find((x) => x.id === 'PO90091'); assert.equal(z.ledger, 'ERP Suspense'); assert.ok(z.erpLedger); assert.ok(s1.suspense >= 1);
+      const f2 = await admin('/api/accounts', { action: 'tally-entries-file', from: '2026-12-01', to: '2026-12-06' });
+      assert.match(f2.xml, /<LEDGER NAME="ERP Suspense">/); assert.ok(!/LEDGERNAME>Marketing</.test(f2.xml));
+      if (keep) await db.q("update settings set value = $1 where key = 'tally-ledgers'", [keep.value]); else await db.q("delete from settings where key = 'tally-ledgers'");
       const d = await admin('/api/accounts', { action: 'tally-entries-done' }); assert.equal(d.status, 200, d.error);
       assert.ok((await db.one("select tally_at from acc_payments where ref_id = 'PO90091'")).tally_at);
       assert.ok(!(await admin('/api/accounts', { action: 'tally-entries', from: '2026-12-01', to: '2026-12-06' })).rows.some((x) => /PO9009[01]/.test(x.id)));
