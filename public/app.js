@@ -5183,6 +5183,7 @@
         <div class="note" style="margin:8px 0"><b>Tally's ledger names</b> <span class="small muted">(so every entry lands on the right ledger, not ERP Suspense)</span><br>
           <span class="small">In Tally: Display More Reports &gt; List of Accounts &gt; Export (Excel). Upload that file here once, and again when new flats or parties are added.</span>
           <div class="row" style="grid-template-columns:1fr auto auto;align-items:end;margin-top:6px"><input type="file" id="tlLedFile" accept=".xlsx"><button type="button" id="tlLedUp">Upload ledger list</button><button type="button" class="ghost" id="tlFix">Download: ERP entries in Tally with their right ledger</button></div></div>
+        <div class="note" style="margin:8px 0" id="tlEnt"></div>
         <div class="note" style="margin:8px 0" id="tlBills"><b>Bills for Tally</b> <span class="small muted">(bills entered in the ERP, as one file for Tally's own Import)</span><br><span class="small muted">Reading…</span></div>
         ${can2 ? `<div class="row" style="grid-template-columns:1fr 180px auto auto;align-items:end"><div><label>Company name exactly as in Tally</label><input id="tlCo" value="${esc(T.company)}"></div><div><label>Send entries dated from</label><input type="date" id="tlStart" value="${esc(T.start || '')}"></div><button class="ghost" id="tlSave">Save</button><button id="tlKey">${T.hasKey ? 'Make a new key' : 'Make the key'}</button></div>
           <p class="small muted" style="margin:4px 0 0">${T.hasKey ? 'A key was made by ' + esc(T.keyMadeBy || '') + ' on ' + fmtDate(T.keyMadeAt) + '. Making a new one stops the old one.' : 'No key yet.'}</p>` : ''}
@@ -5217,6 +5218,34 @@
         if ($('#tlbAgain')) $('#tlbAgain').onclick = () => dl(true);
       };
       tlBills();
+      // receipts, payments and contra as one file for Tally's own Import, by date (21 Dec 2026)
+      const tlEnt = async (from, to) => {
+        const el = $('#tlEnt'); if (!el) return;
+        const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+        from = from || store.get('erp_tlef') || today; to = to || today;
+        let d; try { d = await api('/api/accounts', { action: 'tally-entries', from, to }); } catch (e) { el.innerHTML = '<b>Entries for Tally</b><br><span class="small bad-t">' + esc(e.message) + '</span>'; return; }
+        const L = d.last;
+        el.innerHTML = `<b>Entries for Tally</b> <span class="small muted">(receipts, payments and contra from the ERP, as one file for Tally's own Import: the sure way)</span>
+          <div class="actions" style="margin:6px 0"><label class="small">From <input type="date" id="tleF" value="${esc(from)}"></label> <label class="small">To <input type="date" id="tleT" value="${esc(to)}"></label> <button type="button" class="ghost" id="tleShow">Show</button></div>
+          <div class="kpis" style="margin:6px 0"><div class="kpi ${d.n ? 'warn' : ''}"><b>${d.n}</b><span>not yet in Tally</span></div>${d.days.map((x) => `<div class="kpi"><b>${x.n}</b><span>${esc(fmtD(x.day))}</span></div>`).join('')}</div>
+          <span class="small">1. Press Download. 2. In TallyPrime, in this company: Gateway of Tally &gt; Import &gt; Transactions, choose the file, Import. 3. When Tally says they were imported, press "Tally imported them". Importing the same file twice does not make double entries.</span>
+          <div class="actions" style="margin:6px 0"><button type="button" id="tleGo" ${d.n ? '' : 'disabled'}>Download ${d.n} entr${d.n === 1 ? 'y' : 'ies'} for Tally</button>
+            ${L && !L.done ? `<button type="button" class="ghost" id="tleDone">Tally imported them (${L.n}, file of ${esc(fmtD(String(L.at).slice(0, 10)))})</button>` : ''}</div>
+          ${d.rows.length ? `<details><summary class="small">The entries</summary><div class="table-wrap" style="max-height:260px;overflow:auto"><table><tr><th>ID</th><th>Date</th><th>Type</th><th>Bank</th><th>Ledger in Tally</th><th class="num">Amount</th></tr>${d.rows.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(fmtD(x.date))}</td><td>${esc(x.type)}</td><td>${esc(x.bank)}</td><td>${esc(x.ledger)}</td><td class="num">${inr(x.amount, 2)}</td></tr>`).join('')}</table></div></details>` : ''}`;
+        $('#tleShow').onclick = () => { try { store.set('erp_tlef', $('#tleF').value); } catch {} tlEnt($('#tleF').value, $('#tleT').value); };
+        if ($('#tleGo')) $('#tleGo').onclick = async () => {
+          try {
+            const r = await api('/api/accounts', { action: 'tally-entries-file', from: $('#tleF').value, to: $('#tleT').value });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.xml], { type: 'application/xml' })); a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+            toast(`${r.n} entries in the file. Import it in Tally now.`); tlEnt($('#tleF').value, $('#tleT').value);
+          } catch (e) { alert(e.message); }
+        };
+        if ($('#tleDone')) $('#tleDone').onclick = async (ev) => {
+          if (!ev.target.dataset.sure) { ev.target.dataset.sure = 1; ev.target.textContent = 'Click again only if Tally imported them'; return; }
+          try { const r = await api('/api/accounts', { action: 'tally-entries-done' }); toast(`Marked as in Tally: ${r.ok}.`); tlEnt($('#tleF').value, $('#tleT').value); } catch (e) { alert(e.message); }
+        };
+      };
+      tlEnt();
       if ($('#tlFix')) $('#tlFix').onclick = async () => {
         try {
           const r = await api('/api/accounts', { action: 'tally-sent' });

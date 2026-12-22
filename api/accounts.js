@@ -370,6 +370,42 @@ module.exports = route({
       }
       return res.json({ ok: true, n: list.length, name: `ERP bills for Tally ${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}.xml`, xml: BT.importXml(list, (await TF.settings()).company) });
     }
+    // Entries for Tally as one file for Tally's own Import (Gateway > Import > Transactions), by date (21 Dec 2026).
+    // The add-on fetched entries but Tally never confirmed making them (no acknowledgement since 9 Dec), so they were
+    // never sent again: Accounts found 14 to 18 Dec missing. This file is the reliable way: Tally's import shows its
+    // own errors, and each voucher carries REMOTEID DIERP-<ID>, so importing a file twice alters, never duplicates.
+    //   'tally-entries'      {from,to}  → entries of those days Tally has not confirmed
+    //   'tally-entries-file' {from,to}  → the file of them (marked as given)
+    //   'tally-entries-done'            → after Tally imported the last file: marks those entries as in Tally
+    if (['tally-entries', 'tally-entries-file', 'tally-entries-done'].includes(b.action)) {
+      if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
+      const TF = require('../lib/tally-feed'), T = require('../lib/tally-tdl'), book = require('../lib/book').cur();
+      const KEY = 'tally-entries-last:' + book;
+      if (b.action === 'tally-entries-done') {
+        const last = await db.one('select value from settings where key = $1', [KEY]); if (!last || last.value.done) throw fail(400, 'No file is waiting to be confirmed.');
+        const r = await TF.ack((last.value.ids || []).map((id) => ({ id, result: 'ok', note: `Imported into Tally from the ERP file of ${String(last.value.at).slice(0, 10)}` })));
+        await db.q('update settings set value = $2 where key = $1', [KEY, JSON.stringify({ ...last.value, done: new Date().toISOString(), doneBy: u.name })]);
+        await audit.record(db.q, { user: u, action: 'tally-entries-done', entity: 'tally', entityId: book, after: { n: (last.value.ids || []).length } });
+        return res.json({ ok: true, ...r });
+      }
+      const D = /^\d{4}-\d{2}-\d{2}$/;
+      const from = D.test(String(b.from || '')) ? b.from : null, to = D.test(String(b.to || '')) ? b.to : null;
+      if (!from || !to || from > to) throw fail(400, 'Choose the dates (from and to).');
+      const raw = (await TF.rows({ from, to, manual: true })).filter((v) => !v.tally_at && !v.cancelled);
+      const list = await T.ledgerFor(TF.mapped(raw, (await TF.settings()).ledgerMap));
+      const last = await db.one('select value from settings where key = $1', [KEY]);
+      if (b.action === 'tally-entries') {
+        const byDay = {}; for (const v of list) { const d = String(v.txn_date).slice(0, 10); byDay[d] = byDay[d] || { day: d, n: 0, amount: 0 }; byDay[d].n++; byDay[d].amount += Number(v.amount) || 0; }
+        return res.json({ n: list.length, days: Object.values(byDay).sort((a, c) => a.day.localeCompare(c.day)),
+          rows: list.slice(0, 500).map((v) => ({ id: v.ref_id, date: String(v.txn_date).slice(0, 10), type: v.vtype, bank: v.bank, ledger: v.ledger, amount: Number(v.amount) || 0 })),
+          last: last ? { at: last.value.at, by: last.value.by, n: (last.value.ids || []).length, from: last.value.from, to: last.value.to, done: last.value.done || null } : null });
+      }
+      if (!list.length) throw fail(400, 'Every entry of those days is already in Tally.');
+      await TF.notePull(list.length, raw);
+      await db.q("insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [KEY, JSON.stringify({ at: new Date().toISOString(), by: u.name, from, to, ids: list.map((v) => v.ref_id) })]);
+      await audit.record(db.q, { user: u, action: 'tally-entries-file', entity: 'tally', entityId: book, after: { from, to, n: list.length } });
+      return res.json({ ok: true, n: list.length, name: `ERP entries for Tally ${from} to ${to}.xml`, xml: TF.xml(list, (await TF.settings()).company) });
+    }
     if (b.action === 'tally-sent') {
       if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');
       const TF = require('../lib/tally-feed'), T = require('../lib/tally-tdl');
