@@ -67,11 +67,12 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const crypto = require('crypto');
     const key = crypto.createHash('sha256').update('erp-social-meta:' + (process.env.META_APP_SECRET || '')).digest();
     const seal = (t) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv); const enc = Buffer.concat([c.update(t, 'utf8'), c.final()]); return [iv, c.getAuthTag(), enc].map((b) => b.toString('base64')).join('.'); };
-    const conn = { meta: { token: 'x', pages: [{ id: 'page1', name: 'Dream India Realty', token: seal('page-token'), ig: { id: 'ig1', username: 'dreamindiarealty' } }] } };
+    const conn = { meta: { token: seal('user-token'), pages: [{ id: 'page1', name: 'Dream India Realty', token: seal('page-token'), ig: { id: 'ig1', username: 'dreamindiarealty' } }] } };
     await db.q("insert into settings (key, value) values ('social', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify(conn)]).catch(() => {});
     global.fetch = async (url, opt = {}) => {
       calls.push({ url: String(url), opt });
-      if (/rupload\.facebook\.com/.test(url)) return Response.json({ success: true });
+      // the user's token works; the page's gets Meta's generic failure (22 Dec 2026)
+      if (/rupload\.facebook\.com/.test(url)) return opt.headers.Authorization === 'OAuth user-token' ? Response.json({ success: true }) : Response.json({ debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'Request processing failed' } });
       if (/graph-video\.facebook\.com\/v[\d.]+\/page1\/videos/.test(url)) return Response.json({ id: 'fbvid1' });
       if (/\/ig1\/media_publish/.test(url)) return Response.json({ id: 'igpost1' });
       if (/\/ig1\/media/.test(url)) return Response.json({ id: 'container1', uri: 'https://rupload.facebook.com/x' });
@@ -86,7 +87,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       if (r) {
         assert.equal(r.id, 'igpost1');
         const make = calls.find((c) => /\/ig1\/media$/.test(c.url.split('?')[0])); assert.match(String(make.opt.body), /upload_type=resumable/); assert.doesNotMatch(String(make.opt.body), /video_url/);
-        const up = calls.find((c) => /rupload/.test(c.url)); assert.equal(up.opt.headers.file_size, String(video.length));
+        const up = calls.find((c) => /rupload/.test(c.url)); assert.equal(up.opt.headers.file_size, String(video.length)); assert.equal(up.opt.headers.Authorization, 'OAuth user-token');
         r = await social.publishMeta('facebook', { caption: 'Test', media });
         assert.ok(calls.some((c) => /graph-video/.test(c.url) && c.opt.body instanceof FormData));
       }
