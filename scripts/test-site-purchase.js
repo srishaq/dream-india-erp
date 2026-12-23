@@ -249,7 +249,8 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal(be.status, 200, be.error); assert.deepEqual([be.doc.status, be.doc.bill.vendor, be.doc.accounts.payOn], ['accounts_ok', 'Plant S', '2026-12-20']);
     assert.equal((await P(siteeng, { op: 'receive', id: rest.id, data: { qty: 4, challan: 'DC-3', date: today } })).status, 200);
     // one bill for all of it from the ordered vendor still works the old way
-    const one = await P(buyer1, { op: 'bill_check', id: rest.id, data: { billNo: 'G-2', billAmount: 24000, billDate: today } });
+    assert.match((await P(buyer1, { op: 'bill_check', id: rest.id, data: { billNo: 'G-2', billAmount: 24000, billDate: today } })).error, /photo/); // the bill's photo is needed (23 Dec 2026)
+    const one = await P(buyer1, { op: 'bill_check', id: rest.id, data: { billNo: 'G-2', billAmount: 24000, billDate: today, scan: JPEG } });
     assert.equal(one.status, 200, one.error); assert.ok(!one.balance);
   });
 
@@ -287,7 +288,7 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.match((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'A-77' } })).error, /what was wrong/);
     const e = await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'A-77, A-78', qty: '6.5', note: 'Typed another order\'s challan' } });
     assert.equal(e.status, 200, e.error); assert.deepEqual([e.doc.receipt.challan, e.doc.receipt.qty, e.doc.receipt.edited.was.includes('WRONG-1')], ['A-77, A-78', 6.5, true]);
-    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'A-1', billAmount: 39000, billDate: today } });
+    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'A-1', billAmount: 39000, billDate: today, scan: JPEG } });
     assert.equal((await P(siteeng, { op: 'receipt_edit', id: pr.id, data: { challan: 'X', note: 'x' } })).status, 409);
   });
 
@@ -325,7 +326,7 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal((await P(acc, { op: 'accounts_ok', id: pr.id, data: {} })).status, 409);
     const back = await P(sameer, { op: 'bill_back', id: pr.id, data: { note: 'Pay for 9.5 m³ only' } });
     assert.equal(back.status, 200, back.error); assert.equal(back.doc.status, 'received');
-    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101', billAmount: 57000, billDate: today } });
+    await P(buyer1, { op: 'bill_check', id: pr.id, data: { billNo: 'Z-101', billAmount: 57000, billDate: today, scan: JPEG } });
     const r = await require('../lib/portal/purchase-api').decideById(pr.id, 'sameer', true, '', 'from the approval link', '2026-12-18');
     assert.equal(r.ok, true, r.error); assert.deepEqual([r.state, r.payOn], ['accounts_ok', '2026-12-18']);
     const bills = await require('../lib/book').run('signature', () => require('../lib/accounts').approvedBills());

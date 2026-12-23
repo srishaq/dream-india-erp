@@ -364,7 +364,7 @@ function actionBox(o) {
     <div class="form"><label class="field">Still to come (not delivered yet), ${u}<input id="pend" inputmode="decimal" value="${Math.max(0, Math.round(((+o.order.qty || 0) - (+o.receipt.qty || 0)) * 1000) / 1000) || ''}" placeholder="0"></label>
     <label class="field wide">Note<textarea name="note" placeholder="Needed if the bills do not match what was received or the PO"></textarea></label></div>
     <p class="note" id="billSum" style="margin:0"></p>`}<p class="err"></p>
-    <label class="field wide" style="margin-top:6px">Scan of the signed bill (photo or PDF, optional)<input type="file" id="billScan" accept="image/*,application/pdf" capture="environment"><span class="note" id="billScanNote"></span></label>
+    <label class="field wide" style="margin-top:6px">Photo of the bill (photo or PDF)<input type="file" id="billScan" accept="image/*,application/pdf" capture="environment"><span class="note" id="billScanNote"></span></label>
     <div class="acts"><button class="btn go" data-op="bill_check">Verified, send to Management for approval</button></div></div>`;
   // Accounts enter the bill; it then goes to Management (WhatsApp and email) for approval
   if (o.status === 'with_accounts' && c.accounts) return `<div class="box"><h4>Enter the bill</h4>
