@@ -52,14 +52,14 @@ const n = (v) => Number(v);
 
   // one login per role, each with its own password
   const people = {};
-  for (const [username, role] of [['headcrm', 'head_crm'], ['crm', 'crm'], ['headacc', 'head_accounts'], ['acc', 'accounts'], ['site', 'site_head'], ['mgmt', 'management']]) {
+  for (const [username, role] of [['headcrm', 'head_crm'], ['teju', 'head_crm'], ['crm', 'crm'], ['headacc', 'head_accounts'], ['acc', 'accounts'], ['site', 'site_head'], ['mgmt', 'management']]) {
     const r = await admin('/api/users', { action: 'create', name: username, username, role, projects: [sig.id] });
     const c = client();
     await c('/api/session', { action: 'login', username, password: r.tempPassword });
     await c('/api/session', { action: 'password', current: r.tempPassword, next: `${username}-password-1` });
     people[username] = c;
   }
-  const { headcrm, crm, headacc, acc, site, mgmt } = people;
+  const { headcrm, teju, crm, headacc, acc, site, mgmt } = people;
 
   let unitsA;
   await step('Admin adds units: A Wing floors 10 to 11, 2 a floor', async () => {
@@ -217,10 +217,14 @@ const n = (v) => Number(v);
     const rq = await headcrm('/api/changes', { action: 'receipt-not-received', id: rc, reason: 'NEFT returned to the buyer; Accounts confirmed' });
     assert.equal(rq.pending, true, JSON.stringify(rq));
     l = await crm(`/api/ledger?project=${sig.id}`); assert.equal(n(l.rows.find((r) => r.booking_id === b1).outstanding), 0); // nothing changes until approved
-    assert.equal((await admin('/api/changes', { action: 'decide', id: rq.id, approve: true })).ok, true);
-    const r = await require('../lib/db').one('select status, reverse_reason from receipts where id = $1', [rc]);
+    assert.equal((await headcrm('/api/changes', { action: 'decide', id: rq.id, approve: true })).status, 403); // another Head CRM: no
+    assert.ok((await teju('/api/changes')).rows.some((c) => c.id === rq.id && c.canDecide), 'Tejaswini sees it to approve');
+    assert.equal((await teju('/api/changes', { action: 'decide', id: rq.id, approve: true })).ok, true); // Tejaswini approves (Rafi Sir, 23 Dec 2026)
+    const db0 = () => require('../lib/db'); const r = await db0().one('select status, reverse_reason from receipts where id = $1', [rc]);
     assert.equal(r.status, 'reversed'); assert.match(r.reverse_reason, /Payment not received: NEFT returned/);
     l = await crm(`/api/ledger?project=${sig.id}`); assert.equal(n(l.rows.find((r) => r.booking_id === b1).outstanding), 1943000);
+    const mine = await db0().one("insert into change_requests (kind, entity_id, title, summary, before, after, reason, requested_by) values ('receipt-not-received', $1, 't', 's', '{}', '{}', 'own', (select id from users where username = 'teju')) returning id", [rc]);
+    assert.equal((await teju('/api/changes', { action: 'decide', id: mine.id, approve: true })).status, 403); // not her own
   });
   await step('The same UTR on another flat is caught; Sales cannot register a flat or cancel it', async () => {
     const r = await acc('/api/receipts', { action: 'create', bookingId: b1, receivedOn: '2026-10-11', amount: '100', instrumentNo: 'utr 1', splits: { av: '100' } });

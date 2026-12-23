@@ -16,7 +16,7 @@ module.exports = route({
     const st = ['pending', 'approved', 'rejected', 'all'].includes(req.query.status) ? req.query.status : 'pending';
     const rows = await C.list(u, { status: st });
     const n = (await db.one("select count(*)::int as n from change_requests where status = 'pending'")).n;
-    return res.json({ rows, approver: C.isApprover(u), canAsk: canAsk(u), pending: n });
+    return res.json({ rows, approver: C.isApprover(u) || C.kindsFor(u).length > 0, canAsk: canAsk(u), pending: n });
   },
   POST: async (req, res, b) => {
     const u = await auth.guard(req, res, null); if (!u) return;
