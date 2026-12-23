@@ -338,8 +338,9 @@ module.exports = route({
         for (const sh of require('../lib/xlsx').read(buf)) for (const row of sh.rows || []) for (const c of row || []) if (typeof c === 'string' && /[A-Za-z]/.test(c) && c.trim().length >= 2) names.push(c);
       }
       if (names.length < 5) throw fail(400, 'No ledger names found in that file.');
-      const r = await require('../lib/tally-tdl').addNames(names);
-      await audit.record(db.q, { user: u, action: 'tally-ledgers', entity: 'settings', entityId: 'tally-ledgers', note: `${r.names} names from ${String(b.name || 'Excel').slice(0, 80)}` });
+      // Tally's whole ledger list: it replaces the names known, so a ledger Tally no longer has is not sent (22 Dec 2026)
+      const r = await require('../lib/tally-tdl').addNames(names, null, { replace: true });
+      await audit.record(db.q, { user: u, action: 'tally-ledgers', entity: 'settings', entityId: 'tally-ledgers', note: `${r.names} names from ${String(b.name || 'Excel').slice(0, 80)}; ${r.dropped} old names Tally no longer has dropped` });
       return res.json({ ok: true, ...r });
     }
     // Bills for Tally as one import file (TallyPrime: Gateway of Tally > Import > Transactions), 14 Dec 2026.

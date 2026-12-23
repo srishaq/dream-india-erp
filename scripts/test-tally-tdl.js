@@ -144,6 +144,17 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       const tn = (await db.one("select value from settings where key = 'tally-ledgers'")).value;
       assert.deepEqual(tn.suspense.map((x) => x.vno), ['BS90001']);
     });
+    await step("Tally's ledger list uploaded replaces the names known: a ledger Tally no longer has is not sent (22 Dec 2026)", async () => {
+      const keep = await db.one("select value from settings where key = 'tally-ledgers'");
+      await db.q("insert into settings (key, value) values ('tally-ledgers', $1) on conflict (key) do update set value = excluded.value", [{ names: ['Old Flat Ledger Renamed', 'Bank One', 'Bank Two'], suspense: [] }]);
+      const r = await admin('/api/accounts', { action: 'tally-ledger-list', names: ['Bank One', 'Bank Two', 'Ledger Three', 'Ledger Four', 'Ledger Five'] });
+      assert.equal(r.status, 200, r.error); assert.equal(r.dropped, 1); assert.equal(r.total, 5);
+      const now = (await db.one("select value from settings where key = 'tally-ledgers'")).value.names;
+      assert.ok(!now.includes('Old Flat Ledger Renamed') && now.includes('Ledger Five'));
+      // names seen at a Sync are still added, not replacing
+      assert.equal((await require('../lib/tally-tdl').addNames(['Seen At Sync'])).total, 6);
+      if (keep) await db.q("update settings set value = $1 where key = 'tally-ledgers'", [keep.value]); else await db.q("delete from settings where key = 'tally-ledgers'");
+    });
     await step('bills entered in the ERP go as Purchase vouchers once Tally has every ledger; PDC invoices become bills, held', async () => {
       // Tally's ledgers, as its own bills and journals show them (synthetic names)
       await db.q(`insert into acc_vendor_bills (book, tally_key, party, bill_date, vch_type, vch_no, inv_no, expense, taxable, gst, total, tds, net) values

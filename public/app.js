@@ -5196,7 +5196,7 @@
       if ($('#tlLedUp')) $('#tlLedUp').onclick = async () => {
         const f = $('#tlLedFile').files[0]; if (!f) return alert('Choose the Excel file exported from Tally first.');
         const data = await new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(',')[1] || ''); rd.onerror = () => no(new Error('Could not read the file.')); rd.readAsDataURL(f); });
-        try { const r = await api('/api/accounts', { action: 'tally-ledger-list', file: data, name: f.name }); toast(`${r.total} Tally ledger names known now.`); } catch (e) { alert(e.message); }
+        try { const r = await api('/api/accounts', { action: 'tally-ledger-list', file: data, name: f.name }); toast(`${r.total} Tally ledger names known now${r.dropped ? ` (${r.dropped} old names Tally no longer has were dropped)` : ''}. Press Show under Entries for Tally again before downloading.`); } catch (e) { alert(e.message); }
       };
       // bills: one file for TallyPrime's own Import (Gateway of Tally > Import > Transactions), 14 Dec 2026
       const tlBills = async () => {
