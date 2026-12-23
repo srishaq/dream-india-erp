@@ -210,6 +210,18 @@ const n = (v) => Number(v);
     const a = await admin('/api/audit?limit=50'); assert.ok(a.rows.some((x) => x.action === 'unbounce') && a.rows.some((x) => x.action === 'change-approved'));
     assert.equal((await headacc('/api/receipts', { action: 'bounce', id: rc, reason: 'Cheque returned' })).ok, true); // back as it was for the rest of the test
   });
+  await step('A payment the buyer showed but the bank never received: Head CRM asks, the Chairman approves, it stops counting and stays on record (23 Dec 2026)', async () => {
+    assert.equal((await headacc('/api/receipts', { action: 'unbounce', id: rc, reason: 'for the test' })).ok, true);
+    let l = await crm(`/api/ledger?project=${sig.id}`); assert.equal(n(l.rows.find((r) => r.booking_id === b1).outstanding), 0);
+    assert.equal((await headcrm('/api/changes', { action: 'receipt-not-received', id: rc })).status, 400); // the reason is needed
+    const rq = await headcrm('/api/changes', { action: 'receipt-not-received', id: rc, reason: 'NEFT returned to the buyer; Accounts confirmed' });
+    assert.equal(rq.pending, true, JSON.stringify(rq));
+    l = await crm(`/api/ledger?project=${sig.id}`); assert.equal(n(l.rows.find((r) => r.booking_id === b1).outstanding), 0); // nothing changes until approved
+    assert.equal((await admin('/api/changes', { action: 'decide', id: rq.id, approve: true })).ok, true);
+    const r = await require('../lib/db').one('select status, reverse_reason from receipts where id = $1', [rc]);
+    assert.equal(r.status, 'reversed'); assert.match(r.reverse_reason, /Payment not received: NEFT returned/);
+    l = await crm(`/api/ledger?project=${sig.id}`); assert.equal(n(l.rows.find((r) => r.booking_id === b1).outstanding), 1943000);
+  });
   await step('The same UTR on another flat is caught; Sales cannot register a flat or cancel it', async () => {
     const r = await acc('/api/receipts', { action: 'create', bookingId: b1, receivedOn: '2026-10-11', amount: '100', instrumentNo: 'utr 1', splits: { av: '100' } });
     assert.equal(r.status, 409); assert.match(r.error, /already entered/);
