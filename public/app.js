@@ -767,7 +767,12 @@
     $('#hMine').innerHTML = m.rows.length ? `<div class="table-wrap"><table class="tbl small"><tr><th>Date</th><th>Problem</th><th>Status</th></tr>${m.rows.map((r) => row(r)).join('')}</table></div>` : '<p class="muted">None.</p>';
     if (m.canAll) {
       const a = await api('/api/help?all=1');
-      $('#hAll').innerHTML = `<section class="panel"><h2>Open reports from everyone (${a.rows.length})</h2>${a.rows.length ? `<div class="table-wrap"><table class="tbl small"><tr><th>Date</th><th>By</th><th>Problem</th><th>Status</th><th></th></tr>${a.rows.map((r) => row(r, true)).join('')}</table></div>` : '<p class="muted">None.</p>'}</section>`;
+      const [q, c] = await Promise.all([api('/api/help?asks=1').catch(() => ({ rows: [] })), api('/api/help?closed=1').catch(() => ({ rows: [] }))]);
+      const when = (d) => { const t = new Date(d); return `${fmtD(d)} ${t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`; };
+      $('#hAll').innerHTML = `<section class="panel"><h2>Open reports from everyone (${a.rows.length})</h2>${a.rows.length ? `<div class="table-wrap"><table class="tbl small"><tr><th>Date</th><th>By</th><th>Problem</th><th>Status</th><th></th></tr>${a.rows.map((r) => row(r, true)).join('')}</table></div>` : '<p class="muted">None.</p>'}</section>
+        <section class="panel"><h2>Questions asked (${q.rows.length})</h2><p class="small muted">Every question the staff asked here, newest first, with the answer they were given. Click a question to see the answer.</p>
+          ${q.rows.length ? q.rows.map((x) => `<details style="border-top:1px solid #eee;padding:6px 0"><summary><span class="small muted">${esc(when(x.created_at))} · ${esc(x.by_name || x.username || '')}</span><br>${esc(x.question)}</summary><div class="small" style="white-space:pre-wrap;margin:6px 0 0 12px">${esc(x.answer || '')}</div></details>`).join('') : '<p class="muted">None yet.</p>'}</section>
+        <section class="panel"><h2>Closed reports (${c.rows.length})</h2>${c.rows.length ? `<div class="table-wrap"><table class="tbl small"><tr><th>Date</th><th>By</th><th>Problem</th><th>Status</th></tr>${c.rows.map((r) => row(r, true).replace(/<td><button class="ghost small" data-hclose[^]*?<\/td>/, '')).join('')}</table></div>` : '<p class="muted">None.</p>'}</section>`;
     }
     document.querySelectorAll('[data-himg]').forEach((x) => (x.onclick = async (e) => { e.preventDefault(); const r = await api('/api/help?image=' + x.dataset.himg); const w = window.open(); if (w) w.document.write(`<img src="${r.image}" style="max-width:100%">`); }));
     document.querySelectorAll('[data-hclose]').forEach((x) => (x.onclick = () => dialog('<h2>Close this report</h2><label>What was done (the person sees this)</label><textarea name="note" rows="3"></textarea>',
@@ -778,6 +783,14 @@
     if (!P || !P.can || !P.can.approve || !(P.can.isApprover || me.role === 'admin')) return null;
     const all = Object.values(P.orders || {});
     return { P, reqs: all.filter((o) => o.status === 'pending_approval'), bills: all.filter((o) => o.status === 'bill_approval' && o.bill) };
+  }
+  // Help on Home for the Admin: open reports and the day's questions (23 Dec 2026)
+  async function helpStrip() {
+    const box = $('#helpStrip'); if (!box) return;
+    const c = await api('/api/help?count=1').catch(() => null);
+    if (!c || !(c.open + c.asksToday)) { box.innerHTML = ''; return; }
+    box.innerHTML = `<a class="panel" href="#/help" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 16px;padding:14px 16px;text-decoration:none;color:inherit">
+      <span><b>Help: ${c.open} open report${c.open === 1 ? '' : 's'}</b><br><span class="small muted">${c.asksToday} question${c.asksToday === 1 ? '' : 's'} asked in the last 24 hours</span></span><span class="btn">Open</span></a>`;
   }
   async function waitingStrip() {
     const box = $('#waitAppr'); if (!box) return;
@@ -845,12 +858,12 @@
     $('#page').innerHTML = heroHtml(now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }),
         `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${first ? ', ' + first : ''}`, 'Your projects and tools in one place. Tap a tile to open it.') + `
       <div class="hm">
-        <div id="waitAppr"></div>
+        <div id="waitAppr"></div><div id="helpStrip"></div>
         <section class="hgroup"><h2>Departments</h2><div class="tiles five">${mgmtTiles.map(tile).join('')}</div></section>
         <section class="hgroup"><h2>Projects</h2><div class="tiles five">${projTiles.map(tile).join('') || '<p class="muted">No projects yet.</p>'}</div></section>
         ${sample}
       </div>`;
-    waitingStrip().catch(() => null);
+    waitingStrip().catch(() => null); if (me.role === 'admin') helpStrip().catch(() => null);
     if ($('#loadSample')) $('#loadSample').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'Loading… (about 20 seconds)'; try { const r = await api('/api/sample', { action: 'load', projectId: proj }); toast(`Loaded ${r.units} units, ${r.bookings} bookings, ${r.demands} demands and ${r.receipts} receipts.`); home(); } catch (x) { e.target.disabled = false; e.target.textContent = 'Load sample data'; alert(x.message); } };
     if ($('#clearSample')) $('#clearSample').onclick = async (e) => { if (!confirm('Remove all sample units, bookings, demands and receipts for this project?')) return; e.target.disabled = true; try { await api('/api/sample', { action: 'clear', projectId: proj }); home(); } catch (x) { e.target.disabled = false; alert(x.message); } };
   }
@@ -1715,7 +1728,13 @@
         <div class="ff-id"><h1>${esc(d.unit.unit_no)} <span class="ff-names">${esc(names)}</span> ${statusPill}${b.sample ? ' <span class="pill grey">sample</span>' : ''}</h1>
           <p class="muted">${esc(d.unit.building)} · floor ${d.unit.floor ?? '—'} · ${esc(d.unit.typology || '')} ${d.unit.carpet_sqft ? toNum(d.unit.carpet_sqft) + ' sq ft' : ''} · booked ${fmtD(b.booking_date)}${b.rm_name ? ' · RM ' + esc(b.rm_name) : ''}</p>
           <div class="ff-people">${d.applicants.map(contact).join('')}</div></div>
-        <div class="ff-money">${kpi(inr(b.agreement_value), 'agreement value')}${kpi(inr(bal.received_av ?? (toNum(bal.credit_av) - toNum(bal.received_tds))), 'AV received')}${kpi(inr(bal.received_tds), 'TDS received')}${kpi(inr(bal.received_gst), 'GST received')}${kpi(inr(bal.outstanding), 'balance due')}${kpi(inr(bal.overdue), 'overdue', toNum(bal.overdue) > 0 ? 'bad' : '')}${kpi(inr(bal.gst_outstanding), 'GST due')}${kpi(nextDue ? fmtD(nextDue) : '—', 'last demand due')}</div>
+        <div class="ff-money">${kpi(inr(b.agreement_value), 'agreement value')}${kpi(inr(bal.received_av ?? (toNum(bal.credit_av) - toNum(bal.received_tds))), 'AV received')}${kpi(inr(bal.received_tds), 'TDS received')}${kpi(inr(bal.received_gst), 'GST received')}${(() => {
+          // SDR (stamp duty, registration, legal & documentation) and the total, as the flat's ledger in Tally shows them (23 Dec 2026)
+          const ok = (d.receipts || []).filter((r) => r.status === 'approved');
+          const sdr = ok.reduce((a, r) => a + ['stamp_duty', 'registration', 'other'].reduce((x, h) => x + toNum((r.splits || {})[h]), 0), 0);
+          const tot = ok.reduce((a, r) => a + toNum(r.amount), 0);
+          return kpi(inr(sdr), 'SDR received') + kpi(inr(tot), 'total received');
+        })()}${kpi(inr(bal.outstanding), 'balance due')}${kpi(inr(bal.overdue), 'overdue', toNum(bal.overdue) > 0 ? 'bad' : '')}${kpi(inr(bal.gst_outstanding), 'GST due')}${kpi(nextDue ? fmtD(nextDue) : '—', 'last demand due')}</div>
       </div>
       ${notes.map((n) => `<div class="note" style="margin-bottom:12px">${n}</div>`).join('')}
       <div id="ffVerify"></div>
