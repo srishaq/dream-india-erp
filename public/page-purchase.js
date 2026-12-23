@@ -380,7 +380,9 @@ function actionBox(o) {
     <label class="field wide">Note<textarea name="note" placeholder="Reason, needed to put on hold"></textarea></label></div><p class="err"></p>
     <div class="acts"><button class="btn warn" data-op="hold">Put on hold</button><button class="btn go" data-op="bill_enter">Save and send for approval</button></div></div>`;
   if (o.status === 'bill_approval' && c.approve) return `<div class="box"><h4>Approve the bill for payment</h4>
-    <p class="note" style="margin:0">${esc(o.bill.vendor)}, bill ${esc(o.bill.billNo)} of ${esc(o.bill.billDate)}: <b>${inr(o.bill.amount)}</b>${o.bill.gst != null ? ` (GST ${inr(o.bill.gst)})` : ''}${o.bill.poNo ? `, PO ${esc(o.bill.poNo)}` : ''}. Received ${q(o.receipt ? o.receipt.qty : o.order.qty, 2)} ${u}${o.bill.expect ? `, ${inr(o.bill.expect)} at the order rate` : ''}.${o.bill.over ? ' <b class="bad">The bill is above what was delivered.</b>' : ''}${o.bill.scan ? ` <a href="/api/me?purchase=1&photo=${encodeURIComponent(o.id + 'bill')}" target="_blank" rel="noopener">View the scanned bill</a>` : ''}</p>
+    <p style="margin:0 0 8px;font-size:1.25em"><b>Invoice total ${inr(o.bill.amount)}</b>${o.bill.gst != null ? ` <span class="note">(incl. GST ${inr(o.bill.gst)})</span>` : ' <span class="note">(incl. GST)</span>'}</p>
+    <p style="margin:0 0 8px">${o.bill.scan ? `<a class="btn" href="/api/me?purchase=1&photo=${encodeURIComponent(o.id + 'bill')}" target="_blank" rel="noopener">See the bill</a>` : '<span class="note">No photo of the bill was attached.</span>'}</p>
+    <p class="note" style="margin:0">${esc(o.bill.vendor)}, bill ${esc(o.bill.billNo)} of ${esc(o.bill.billDate)}: <b>${inr(o.bill.amount)}</b>${o.bill.gst != null ? ` (GST ${inr(o.bill.gst)})` : ''}${o.bill.poNo ? `, PO ${esc(o.bill.poNo)}` : ''}. Received ${q(o.receipt ? o.receipt.qty : o.order.qty, 2)} ${u}${o.bill.expect ? `, ${inr(o.bill.expect)} at the order rate` : ''}.${o.bill.over ? ' <b class="bad">The bill is above what was delivered.</b>' : ''}</p>
     <div class="form"><label class="field">Pay on (optional)<input name="payOn" type="date"></label><label class="field wide">Note<textarea name="note" placeholder="Reason, needed to send it back"></textarea></label></div><p class="err"></p>
     <div class="acts"><button class="btn warn" data-op="bill_back">Send back to ${o.bill.team === 'purchase' ? 'Purchase' : 'Accounts'}</button><button class="btn go" data-op="bill_ok">Approve for payment</button></div></div>`;
   if (o.status === 'bill_approval' && (c.accounts || c.order)) return `<div class="box"><h4>Waiting for Management</h4><p class="note" style="margin:0">The bill (${inr(o.bill.amount)}) is with Management for approval. They were sent it on WhatsApp and email.</p></div>`;
@@ -552,5 +554,8 @@ Shell.init({ module: 'purchase', modsEl: document.getElementById('mods'), userEl
     $('#woLink').hidden = !(D.can.order || D.can.accounts || D.can.approve);
     if (Object.values(D.orders).some(waitingFor)) $('#fStatus').value = 'mine';
     render();
+    // opened from the approval message (Rafi Sir, 23 Dec 2026): /purchase?open=<id> shows that request with its bill
+    const want = new URLSearchParams(location.search).get('open');
+    if (want && D.orders[want]) showOrder(want);
   } catch (e) { $('#pageErr').textContent = e.message; }
 });
