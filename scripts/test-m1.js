@@ -223,8 +223,11 @@ const n = (v) => Number(v);
     const db0 = () => require('../lib/db'); const r = await db0().one('select status, reverse_reason from receipts where id = $1', [rc]);
     assert.equal(r.status, 'reversed'); assert.match(r.reverse_reason, /Payment not received: NEFT returned/);
     l = await crm(`/api/ledger?project=${sig.id}`); assert.equal(n(l.rows.find((r) => r.booking_id === b1).outstanding), 1943000);
-    const mine = await db0().one("insert into change_requests (kind, entity_id, title, summary, before, after, reason, requested_by) values ('receipt-not-received', $1, 't', 's', '{}', '{}', 'own', (select id from users where username = 'teju')) returning id", [rc]);
-    assert.equal((await teju('/api/changes', { action: 'decide', id: mine.id, approve: true })).status, 403); // not her own
+    // when Tejaswini marks one herself it is made at once
+    await db0().q("update receipts set status = 'approved', reverse_reason = null where id = $1", [rc]);
+    const own = await teju('/api/changes', { action: 'receipt-not-received', id: rc, reason: 'Returned NEFT, checked myself' });
+    assert.equal(own.done, true, JSON.stringify(own));
+    assert.equal((await db0().one('select status from receipts where id = $1', [rc])).status, 'reversed');
   });
   await step('The same UTR on another flat is caught; Sales cannot register a flat or cancel it', async () => {
     const r = await acc('/api/receipts', { action: 'create', bookingId: b1, receivedOn: '2026-10-11', amount: '100', instrumentNo: 'utr 1', splits: { av: '100' } });

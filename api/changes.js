@@ -42,11 +42,12 @@ module.exports = route({
       if (!['pending', 'approved'].includes(r.status)) throw fail(409, `This receipt is ${r.status}.`);
       const reason = str(b.reason, 300); if (!reason) throw fail(400, 'Say how you know it was not received (e.g. "NEFT returned to the buyer, Accounts confirmed on 20 Dec").');
       const amt = '₹' + Number(r.amount).toLocaleString('en-IN');
-      const out = await C.create({ user: u, kind: 'receipt-not-received', entityId: r.id, projectId: r.project_id, bookingId: r.booking_id,
+      const made = C.kindsFor(u).includes('receipt-not-received');
+      const out = await (made ? C.makeNow : C.create)({ user: u, kind: 'receipt-not-received', entityId: r.id, projectId: r.project_id, bookingId: r.booking_id,
         title: `the receipt of ${r.unit_no} (${amt}, ${String(r.received_on instanceof Date ? r.received_on.toISOString() : r.received_on).slice(0, 10)}): payment not received`,
         summary: `Mark ${amt}${r.instrument_no ? ', UTR / cheque ' + r.instrument_no : ''} as NOT RECEIVED. It stops counting in the buyer's payments; the entry stays on record.`,
         before: { status: r.status }, after: { status: 'reversed' }, reason });
-      return res.json({ ok: true, pending: true, id: out.id, notified: out.notified });
+      return res.json({ ok: true, pending: !made, done: made, id: out.id, notified: out.notified || null });
     }
     // send the approval email (and WhatsApp) again: by the person who asked, or an approver
     if (b.action === 'remind') {
