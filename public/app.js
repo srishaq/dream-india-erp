@@ -1973,7 +1973,7 @@
     if ($('#cancelOk')) $('#cancelOk').onclick = () => confirm('Approve the cancellation? The booking stays on record as Cancelled with its receipts, Accounts gets it on the Cancelled flats list for the refund, open demands are cancelled and the flat becomes free to book again.') && act({ action: 'cancel-approve' }, 'Booking cancelled.');
     if ($('#cancelNo')) $('#cancelNo').onclick = () => act({ action: 'cancel-reject' }, 'Cancellation request withdrawn.');
   }
-  const HEAD = { av: 'AV', gst: 'GST', tds: 'TDS', stamp_duty: 'Stamp duty', registration: 'Registration', other: 'Other' };
+  const HEAD = { av: 'AV', gst: 'GST', tds: 'TDS', stamp_duty: 'Stamp duty (SDR)', registration: 'Registration', other: 'Legal & documentation' };
   // Where a cheque is: with CRM → with Accounts → deposited → in the bank / returned.
   const chequeCell = (r) => {
     if (r.bank_status === 'returned') return `<span class="pill bad">returned</span>${r.bank_on ? `<br><span class="small muted">${fmtD(r.bank_on)}</span>` : ''}`;
