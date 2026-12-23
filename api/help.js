@@ -42,6 +42,21 @@ ${GUIDE}`;
 module.exports = route({
   GET: async (req, res) => {
     const u = await auth.guard(req, res, null); if (!u) return;
+    // what everyone asked the Help assistant, with its answers (23 Dec 2026: Rafi Sir could not see the staff's queries)
+    if (req.query.asks === '1') {
+      if (!canAll(u)) throw fail(403, 'Your role does not allow this.');
+      return res.json({ rows: await db.q(`select a.id, a.created_at, a.question, a.answer, us.name as by_name, us.username from help_asks a left join users us on us.id = a.user_id
+          order by a.id desc limit 150`) });
+    }
+    if (req.query.count === '1') {
+      if (!canAll(u)) return res.json({ open: 0, asksToday: 0 });
+      const c = await db.one(`select (select count(*)::int from help_reports where status = 'open') as open,
+          (select count(*)::int from help_asks where created_at >= now() - interval '24 hours') as "asksToday"`);
+      return res.json(c);
+    }
+    const closed = req.query.closed === '1' && canAll(u);
+    if (closed) return res.json({ rows: await db.q(`select h.id, h.created_at, h.text, h.page, h.status, h.note, h.closed_at, (h.image is not null) as has_image, us.name as by_name, us.username
+        from help_reports h left join users us on us.id = h.user_id where h.status <> 'open' order by h.id desc limit 50`), canAll: true });
     const all = req.query.all === '1' && canAll(u);
     const rows = await db.q(`select h.id, h.created_at, h.text, h.page, h.status, h.note, h.closed_at, (h.image is not null) as has_image, us.name as by_name, us.username
         from help_reports h left join users us on us.id = h.user_id
