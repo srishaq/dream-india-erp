@@ -28,14 +28,24 @@ ${GUIDE}`;
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: `image/${image.type}`, data: image.data } });
   content.push({ type: 'text', text: question });
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: process.env.HELP_MODEL || 'claude-sonnet-5-5', max_tokens: 700, system, messages: [{ role: 'user', content }] }),
-    signal: AbortSignal.timeout(60000),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw fail(502, 'The assistant could not answer just now. Please use "Report a problem".');
+  // the Help model, then the ERP's everyday model if that one is refused (23 Dec 2026: every question failed)
+  let last = '';
+  for (const model of [...new Set([process.env.HELP_MODEL || 'claude-sonnet-5-5', process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5'])]) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model, max_tokens: 700, system, messages: [{ role: 'user', content }] }),
+      signal: AbortSignal.timeout(50000),
+    }).catch((e) => ({ ok: false, status: 0, json: async () => ({ error: { message: e.message } }) }));
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) return (j.content || []).map((c) => c.text || '').join('').trim();
+    last = `${model}: ${r.status} ${(j.error && (j.error.type || '') + ' ' + (j.error.message || '')) || ''}`.slice(0, 300);
+    console.error('help ask failed', last);
+  }
+  throw Object.assign(fail(502, 'The assistant could not answer just now. Your question has been saved for Rafi Sir. Please also use "Report a problem" if it is urgent.'), { detail: last });
+}
+async function unused() {
+  const j = {};
   return (j.content || []).map((c) => c.text || '').join('').trim();
 }
 
@@ -72,7 +82,9 @@ module.exports = route({
     const u = await auth.guard(req, res, null); if (!u) return;
     if (b.action === 'ask') {
       const q = str(b.question, 2000); if (!q) throw fail(400, 'Type your question.');
-      const a = await answer(u, q, imageOf(b.image));
+      let a;
+      try { a = await answer(u, q, imageOf(b.image)); }
+      catch (e) { await db.q('insert into help_asks (user_id, question, answer) values ($1, $2, $3)', [u.id, q, `(not answered: the assistant failed${e.detail ? ' - ' + e.detail : ''})`]).catch(() => null); throw e; }
       await db.q('insert into help_asks (user_id, question, answer) values ($1, $2, $3)', [u.id, q, a]).catch(() => null);
       return res.json({ answer: a });
     }
