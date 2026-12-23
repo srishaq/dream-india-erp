@@ -52,6 +52,25 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
       assert.equal((await admin(`/api/receipts?project=${P.id}`)).rows.find((x) => x.id === off.id).proof_pages, 1);
     });
 
+    await step('an old transfer the bank check no longer reaches is approved by hand once the ERP\'s statement shows it, quietly; without the line it is refused (23 Dec 2026)', async () => {
+      const keep = await db.one("select value from acc_settings where book = 'signature' and key = 'statement_start'");
+      await db.q("insert into acc_settings (book, key, value) values ('signature', 'statement_start', '2024-01-01') on conflict (book, key) do update set value = excluded.value");
+      await admin('/api/receipts', { action: 'settings', proofRequired: false });
+      try {
+        const c = await admin('/api/receipts', { action: 'create', bookingId: bk, receivedOn: '2025-03-24', amount: '55555', mode: 'bank', bank: 'HDFC', instrumentNo: '900000000001', splits: { av: '55555' } });
+        assert.equal(c.status, 200, c.error);
+        const no = await admin('/api/receipts', { action: 'approve', id: c.id }); assert.equal(no.status, 409); assert.match(no.error, /not on the statement/);
+        await db.q(`insert into acc_receipts (book, ref_id, txn_date, bank, amount, description, source) values ('signature', 'BSOLD1', '2025-03-24', 'HDFC', 55555, 'IMPS-900000000001-TEST BUYER-PRINCIPAL', 'Bank statement auto')`);
+        const ok = await admin('/api/receipts', { action: 'approve', id: c.id });
+        assert.equal(ok.status, 200, ok.error); assert.equal(ok.whatsapp, null); assert.equal(ok.mail, null);
+        const row = await db.one('select status, bank_match, bank_ref from receipts where id = $1', [c.id]);
+        assert.equal(row.status, 'approved'); assert.equal(row.bank_match, 'checked by hand'); assert.equal(row.bank_ref, 'BSOLD1');
+      } finally {
+        if (keep) await db.q("update acc_settings set value = $1 where book = 'signature' and key = 'statement_start'", [keep.value]); else await db.q("delete from acc_settings where book = 'signature' and key = 'statement_start'");
+        await admin('/api/receipts', { action: 'settings', proofRequired: true });
+      }
+    });
+
     await step('bank and UTR corrected while waiting for approval, not after; a twin UTR is refused', async () => {
       const rows = (await admin(`/api/receipts?project=${P.id}`)).rows;
       const a = rows.find((x) => x.instrument_no === 'APP123'), b = rows.find((x) => x.instrument_no === 'NOPROOF1');

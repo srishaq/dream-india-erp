@@ -401,8 +401,22 @@ module.exports = route({
       // appear on a run, so Head Accounts approves it by hand against Tally.
       const stStart = await require('../lib/bank-auto').setting('statement_start', '2026-10-01');
       const oldOne = String(r.received_on instanceof Date ? r.received_on.toISOString() : r.received_on).slice(0, 10) < String(stStart).replace(/"/g, '').slice(0, 10);
-      if (status === 'approved' && ['cheque', 'bank'].includes(r.mode) && !r.bank_acc_id && !r.opening && !oldOne)
-        throw fail(409, 'Cheques and transfers are approved by the bank statement (2 pm and 7 pm). This one is not on the statement yet, so it cannot be approved by hand.');
+      // an old payment the bank check no longer looks back to (it reads about 13 months): approved by hand once the ERP's
+      // own bank statement shows it for this flat (same amount, 3 days before to 45 after; the flat or the UTR / cheque
+      // number on the line), and linked to that line (Rafi Sir, 23 Dec 2026)
+      if (status === 'approved' && ['cheque', 'bank'].includes(r.mode) && !r.bank_acc_id && !r.opening && !oldOne) {
+        const fu = await db.one('select u.unit_no from bookings bk join units u on u.id = bk.unit_id where bk.id = $1', [r.booking_id]);
+        const no = String(r.instrument_no || '').replace(/\D/g, '');
+        const line = await db.one(`select l.id, l.ref_id, l.txn_date from acc_receipts l where l.book = $1 and abs(l.amount - $2) < 1
+            and l.txn_date between $3::date - 3 and $3::date + 45 and coalesce(l.cheque_status, '') not in ('Bounced', 'Not found on statement')
+            and (l.unit_no = $4 or ($5 <> '' and length($5) >= 6 and regexp_replace(coalesce(l.description, '') || ' ' || coalesce(l.reference, ''), '\\D', '', 'g') like '%' || $5 || '%'))
+            and not exists (select 1 from receipts x where x.bank_acc_id = l.id and x.status in ('pending', 'approved'))
+            order by abs(l.txn_date - $3::date) limit 1`, [require('../lib/book').cur(), r.amount, r.received_on, fu && fu.unit_no, no]);
+        if (!line || !(u.role === 'admin' || has(u, 'receipt.approve')))
+          throw fail(409, 'Cheques and transfers are approved by the bank statement (2 pm and 7 pm). This one is not on the statement yet, so it cannot be approved by hand.');
+        await db.q("update receipts set bank_acc_id = $2, bank_ref = $3, bank_on = $4, bank_match = 'checked by hand', bank_status = coalesce(bank_status, 'cleared') where id = $1", [r.id, line.id, line.ref_id, line.txn_date]);
+        r.bank_acc_id = line.id; r.quietOld = true;
+      }
       if (status === 'approved') { const st = await db.one('select status from bookings where id = $1', [r.booking_id]); if (!st || !['active', 'pending'].includes(st.status)) throw fail(409, `This flat's booking is ${st ? st.status : 'gone'}: the receipt cannot be approved on it. Reject it, or record it against the refund in Accounts.`); }
       await db.tx(async (t) => {
         const done = await t.q("update receipts set status = $2, approved_by = $3, approved_at = now(), reverse_reason = $4 where id = any($1::int[]) and status = 'pending' returning id", [all, status, u.id, b.action === 'reject' ? str(b.reason, 300) || null : null]);
@@ -411,9 +425,10 @@ module.exports = route({
       });
       // the buyer gets a WhatsApp thank-you once the payment is approved (payment_received template)
       let whatsapp = null;
-      if (status === 'approved' && !r.opening && !r.wa_sent_at) whatsapp = await receiptWhatsapp(r.id, u).catch((e) => ({ error: e.message }));
+      // an old payment approved by hand now gets no thank-you: the buyer paid long ago
+      if (status === 'approved' && !r.opening && !r.quietOld && !r.wa_sent_at) whatsapp = await receiptWhatsapp(r.id, u).catch((e) => ({ error: e.message }));
       // the final receipt, with its number, by email
-      const mail = status === 'approved' && !r.opening ? await require('../lib/receipt-mail').autoSend(r.id, 'final', u) : null;
+      const mail = status === 'approved' && !r.opening && !r.quietOld ? await require('../lib/receipt-mail').autoSend(r.id, 'final', u) : null;
       return res.json({ ok: true, whatsapp, mail });
     }
     if (b.action === 'bounce' || b.action === 'reverse') {
