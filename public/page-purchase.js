@@ -1,6 +1,9 @@
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const inr = (n) => n == null || n === '' ? '' : '₹' + Math.round(+n).toLocaleString('en-IN');
+// Big amounts in crore / lakh for the summary tiles; the full rupee amount shows on hover
+const crs = (n) => { n = +n || 0; const a = Math.abs(n); return a >= 1e7 ? '₹' + (n / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) + ' Cr' : a >= 1e5 ? '₹' + (n / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) + ' L' : inr(n); };
+const bigTile = (n, label) => `<div class="tile" title="${inr(n)}"><b>${crs(n)}</b><span>${label}</span></div>`;
 const q = (n, d = 1) => n == null || n === '' || isNaN(n) ? '–' : (+n).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const day = (iso) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
 const when = (iso) => iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -129,7 +132,7 @@ function renderBoqCost() {
       ${ns ? row('Concrete, non-structural walls (no grade given)', ns.rmc, 0, 'm³', money && B.rates.nsRmc) : ''}</tbody></table></div>
     <div class="tbl" style="margin-top:10px"><table><thead>${head('MT')}</thead><tbody>${d.map((k) => row(`Steel ${k} mm`, B.totals.dias[k], specUsed('Steel', k), 'MT', money && B.rates.steel[k])).join('')}
       ${ns ? row('Steel, non-structural walls (no size given)', ns.steel, 0, 'MT', null) : ''}</tbody></table></div>
-    ${money ? `<div class="tiles" style="margin-top:12px"><div class="tile"><b>${inr(gVal + dVal + nsVal)}</b><span>BOQ value, concrete and steel</span></div><div class="tile"><b>${inr(spentOn('RMC'))}</b><span>RMC ordered so far</span></div><div class="tile"><b>${inr(spentOn('Steel'))}</b><span>Steel ordered so far</span></div></div>
+    ${money ? `<div class="tiles" style="margin-top:12px">${bigTile(gVal + dVal + nsVal, 'BOQ value, concrete and steel')}${bigTile(spentOn('RMC'), 'RMC ordered so far')}${bigTile(spentOn('Steel'), 'Steel ordered so far')}</div>
       ${D.can.approve ? '<p><button class="btn" id="boqRates">Change rates</button> <span class="note">For new requests from now on; requests already raised keep their rates.</span></p>' : ''}${hist}` : ''}
     <p class="note">${esc(B.source)}. Replaces ${esc(B.replaces || '')}.</p>`;
   const btn = $('#boqRates'); if (btn) btn.onclick = changeRates;
