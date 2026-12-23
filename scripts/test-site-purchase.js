@@ -235,10 +235,10 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     assert.equal((await P(buyer1, { op: 'order', id: pr.id, data: { qty: 10, rate: 6000, vendor: 'Plant G', poNo: 'PO-88' } })).status, 200);
     const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
     assert.equal((await P(siteeng, { op: 'receive', id: pr.id, data: { qty: 6, challan: 'DC-1, DC-2', date: today } })).status, 200);
-    const bad = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today }, { vendor: 'Plant S', qty: 1, billNo: 'S-9', amount: 6000, billDate: today }], pending: 4 } });
+    const bad = await P(buyer1, { op: 'bill_check', id: pr.id, data: { scan: JPEG, bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today }, { vendor: 'Plant S', qty: 1, billNo: 'S-9', amount: 6000, billDate: today }], pending: 4 } });
     assert.match(bad.error, /add up to 5/);
-    assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, billDate: today }], pending: 9 } })).error, /Only 4 /);
-    const r = await P(buyer1, { op: 'bill_check', id: pr.id, data: { bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today, challan: 'DC-1' }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, billDate: today, challan: 'DC-2' }], pending: 4 } });
+    assert.match((await P(buyer1, { op: 'bill_check', id: pr.id, data: { scan: JPEG, bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, billDate: today }], pending: 9 } })).error, /Only 4 /);
+    const r = await P(buyer1, { op: 'bill_check', id: pr.id, data: { scan: JPEG, bills: [{ vendor: 'Plant G', qty: 4, billNo: 'G-1', amount: 24000, billDate: today, challan: 'DC-1' }, { vendor: 'Plant S', qty: 2, billNo: 'S-9', amount: 12000, billDate: today, challan: 'DC-2' }], pending: 4 } });
     assert.equal(r.status, 200, r.error);
     assert.deepEqual([r.doc.status, r.doc.order.vendor, r.doc.qty, r.doc.bill.billNo, r.doc.bill.team], ['bill_approval', 'Plant G', 4, 'G-1', 'purchase']);
     const b2 = r.balance.find((x) => x.status === 'bill_approval'), rest = r.balance.find((x) => x.status === 'ordered');
@@ -260,7 +260,7 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////
     const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
     const a = await mk(8);
     await P(siteeng, { op: 'receive', id: a.id, data: { qty: 8, challan: 'DC-8', date: today } });
-    const r = await P(buyer1, { op: 'bill_check', id: a.id, data: { bills: [{ vendor: 'Plant K', qty: 4, billNo: 'K-1', amount: 24000, billDate: today }], billLater: true } });
+    const r = await P(buyer1, { op: 'bill_check', id: a.id, data: { scan: JPEG, bills: [{ vendor: 'Plant K', qty: 4, billNo: 'K-1', amount: 24000, billDate: today }], billLater: true } });
     assert.equal(r.status, 200, r.error);
     assert.deepEqual([r.doc.qty, r.doc.status, r.balance.length, r.balance[0].status, r.balance[0].qty, r.balance[0].receipt.qty], [4, 'bill_approval', 1, 'received', 4, 4]);
     // cancelling: not before ordering this way, and not once something was received
