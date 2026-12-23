@@ -31,5 +31,12 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const mine = await ac('/api/help'); assert.equal(mine.rows[0].status, 'closed'); assert.match(mine.rows[0].note, /Fixed/);
     assert.ok((await ac('/api/help?image=' + mine.rows[0].id)).image.startsWith('data:image/png'));
   });
+  await step('Admin sees every question asked, the closed reports and the counts (23 Dec 2026)', async () => {
+    await db.q("insert into help_asks (user_id, question, answer) values (null, 'How do I enter a refund?', 'From the Cancelled flats list.')");
+    const q = await admin('/api/help?asks=1'); assert.equal(q.status, 200, q.error); assert.ok(q.rows.some((x) => /refund/.test(x.question) && x.created_at));
+    const c = await admin('/api/help?count=1'); assert.equal(c.status, 200, c.error); assert.ok(c.asksToday >= 1);
+    const cl = await admin('/api/help?closed=1'); assert.equal(cl.status, 200, cl.error); assert.ok(cl.rows.length >= 1);
+    assert.equal((await ac('/api/help?asks=1')).status, 403);
+  });
   console.log(`${n} passed`); server.close?.(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

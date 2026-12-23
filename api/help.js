@@ -45,13 +45,13 @@ module.exports = route({
     // what everyone asked the Help assistant, with its answers (23 Dec 2026: Rafi Sir could not see the staff's queries)
     if (req.query.asks === '1') {
       if (!canAll(u)) throw fail(403, 'Your role does not allow this.');
-      return res.json({ rows: await db.q(`select a.id, a.created_at, a.question, a.answer, us.name as by_name, us.username from help_asks a left join users us on us.id = a.user_id
+      return res.json({ rows: await db.q(`select a.id, a.at as created_at, a.question, a.answer, us.name as by_name, us.username from help_asks a left join users us on us.id = a.user_id
           order by a.id desc limit 150`) });
     }
     if (req.query.count === '1') {
       if (!canAll(u)) return res.json({ open: 0, asksToday: 0 });
       const c = await db.one(`select (select count(*)::int from help_reports where status = 'open') as open,
-          (select count(*)::int from help_asks where created_at >= now() - interval '24 hours') as "asksToday"`);
+          (select count(*)::int from help_asks where at >= now() - interval '24 hours') as "asksToday"`);
       return res.json(c);
     }
     const closed = req.query.closed === '1' && canAll(u);
