@@ -104,6 +104,16 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const open = await admin('/api/team?f=open');
     assert.ok(!open.rows.some((m) => m.id === p.id));
   });
+  await step('two cheques of the same amount on one flat: each takes the nearest bank line by date (23 Dec 2026)', async () => {
+    const b3 = bks[2];
+    const x = await admin('/api/receipts', { action: 'create', bookingId: b3.id, receivedOn: day(-5), amount: 1500000, mode: 'cheque', instrumentNo: '000001', splits: { av: 1500000 } });
+    const y = await admin('/api/receipts', { action: 'create', bookingId: b3.id, receivedOn: day(-4), amount: 1500000, mode: 'cheque', instrumentNo: '000002', splits: { av: 1500000 } });
+    assert.equal(x.ok, true, x.error); assert.equal(y.ok, true, y.error);
+    const l1 = (await acc(null, b3.unit_no, 1500000, day(-3))).id, l2 = (await acc(null, b3.unit_no, 1500000, day(-2))).id;
+    await admin('/api/receipts', { action: 'bankcheck' });
+    const a = await db.one('select bank_acc_id from receipts where id = $1', [x.id]), b = await db.one('select bank_acc_id from receipts where id = $1', [y.id]);
+    assert.equal(a.bank_acc_id, l1); assert.equal(b.bank_acc_id, l2);
+  });
   console.log(`\n${n} checks passed`);
   server.close(); await db.end?.(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
