@@ -410,13 +410,13 @@ module.exports = route({
           rows: list.slice(0, 500).map((v) => ({ id: v.ref_id, date: String(v.txn_date).slice(0, 10), type: v.vtype, bank: v.bank, ledger: v.ledger, erpLedger: v.erpLedger || null, amount: Number(v.amount) || 0 })),
           suspense: list.filter((v) => v.erpLedger).length,
           held: held.map((v) => ({ id: v.ref_id, date: String(v.txn_date).slice(0, 10), type: v.vtype, bank: v.bank, amount: Number(v.amount) || 0 })),
-          last: last ? { at: last.value.at, by: last.value.by, n: (last.value.ids || []).length, from: last.value.from, to: last.value.to, done: last.value.done || null } : null });
+          last: last ? { at: last.value.at, by: last.value.by, n: (last.value.ids || []).length, from: last.value.from, to: last.value.to, done: last.value.done || null, doneBy: last.value.doneBy || null } : null });
       }
       if (!list.length) throw fail(400, 'Every entry of those days is already in Tally.');
       await TF.notePull(list.length, raw);
       await db.q("insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [KEY, JSON.stringify({ at: new Date().toISOString(), by: u.name, from, to, ids: list.map((v) => v.ref_id) })]);
       await audit.record(db.q, { user: u, action: 'tally-entries-file', entity: 'tally', entityId: book, after: { from, to, n: list.length } });
-      return res.json({ ok: true, n: list.length, name: `ERP entries for Tally ${from} to ${to}.xml`, xml: TF.xml(list, (await TF.settings()).company, { suspense: list.some((v) => v.erpLedger) }) });
+      return res.json({ ok: true, n: list.length, name: `ERP entries for Tally ${from} to ${to} (made ${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' at ').replace(':', '.')}).xml`, xml: TF.xml(list, (await TF.settings()).company, { suspense: list.some((v) => v.erpLedger) }) });
     }
     if (b.action === 'tally-sent') {
       if (!has(u, 'accounts.enter') && u.role !== 'admin') throw fail(403, 'Your role does not allow this.');

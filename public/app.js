@@ -5234,7 +5234,11 @@
           ${d.held && d.held.length ? `<div class="small bad-t" style="margin:4px 0">${d.held.length} held back: Tally has no bank ledger named ${esc([...new Set(d.held.map((x) => x.bank))].join(', '))}. Set the bank's Tally name on this page, then press Show again.</div>` : ''}
           <span class="small">1. Press Download. 2. In TallyPrime, in this company: Gateway of Tally &gt; Import &gt; Transactions, choose the file, Import. 3. Only when Tally shows no error, press "Tally imported them". If Tally shows an error, don't press it: send a screenshot from the Help page. Importing the same file twice does not make double entries.</span>
           <div class="actions" style="margin:6px 0"><button type="button" id="tleGo" ${d.n ? '' : 'disabled'}>Download ${d.n} entr${d.n === 1 ? 'y' : 'ies'} for Tally</button>
-            ${L && !L.done ? `<button type="button" class="ghost" id="tleDone">Tally imported them (${L.n}, file of ${esc(fmtD(String(L.at).slice(0, 10)))})</button>` : ''}</div>
+</div>
+          ${L && !L.done ? `<div class="panel" id="tleAsk" style="margin:8px 0;padding:10px 12px;border-left:4px solid #d97706"><b>Did the import go through?</b> <span class="small muted">(the file of ${esc(fmtD(String(L.at).slice(0, 10)))}, ${L.n} entries, ${esc(fmtD(L.from))} to ${esc(fmtD(L.to))})</span><br>
+            <span class="small">After Import, Tally shows how many vouchers it imported and whether there were errors. Choose what you saw:</span>
+            <div class="actions" style="margin:6px 0"><button type="button" id="tleYes">Yes: imported, no error</button> <button type="button" class="danger" id="tleNo">No: Tally showed an error</button></div><div id="tleMsg"></div></div>`
+          : L && L.done ? `<div class="small good-t" style="margin:6px 0">✓ The file of ${esc(fmtD(String(L.at).slice(0, 10)))} (${L.n} entries, ${esc(fmtD(L.from))} to ${esc(fmtD(L.to))}) went through: in Tally since ${esc(fmtD(String(L.done).slice(0, 10)))}${L.doneBy ? ', confirmed by ' + esc(L.doneBy) : ''}.</div>` : ''}
           ${d.rows.length ? `<details><summary class="small">The entries</summary><div class="table-wrap" style="max-height:260px;overflow:auto"><table><tr><th>ID</th><th>Date</th><th>Type</th><th>Bank</th><th>Ledger in Tally</th><th class="num">Amount</th></tr>${d.rows.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(fmtD(x.date))}</td><td>${esc(x.type)}</td><td>${esc(x.bank)}</td><td>${esc(x.ledger)}${x.erpLedger ? ` <span class="small muted">(ERP: ${esc(x.erpLedger)})</span>` : ''}</td><td class="num">${inr(x.amount, 2)}</td></tr>`).join('')}</table></div></details>` : ''}`;
         $('#tleShow').onclick = () => { try { store.set('erp_tlef', $('#tleF').value); } catch {} tlEnt($('#tleF').value, $('#tleT').value); };
         if ($('#tleGo')) $('#tleGo').onclick = async () => {
@@ -5244,9 +5248,16 @@
             toast(`${r.n} entries in the file. Import it in Tally now.`); tlEnt($('#tleF').value, $('#tleT').value);
           } catch (e) { alert(e.message); }
         };
-        if ($('#tleDone')) $('#tleDone').onclick = async (ev) => {
-          if (!ev.target.dataset.sure) { ev.target.dataset.sure = 1; ev.target.textContent = 'Click again only if Tally imported them'; return; }
-          try { const r = await api('/api/accounts', { action: 'tally-entries-done' }); toast(`Marked as in Tally: ${r.ok}.`); tlEnt($('#tleF').value, $('#tleT').value); } catch (e) { alert(e.message); }
+        // one clear answer after the import (23 Dec 2026: Accounts were not sure whether it had gone through)
+        if ($('#tleYes')) $('#tleYes').onclick = async () => {
+          try {
+            const r = await api('/api/accounts', { action: 'tally-entries-done' });
+            $('#tleAsk').innerHTML = `<b class="good-t">✓ Done. It went through.</b> ${r.ok} entries are now marked as in Tally and will not be sent again.`;
+            setTimeout(() => tlEnt($('#tleF').value, $('#tleT').value), 4000);
+          } catch (e) { $('#tleMsg').innerHTML = `<b class="bad-t">Not saved:</b> ${esc(e.message)}`; }
+        };
+        if ($('#tleNo')) $('#tleNo').onclick = () => {
+          $('#tleMsg').innerHTML = `<b class="bad-t">It did not go through, and nothing has been marked.</b> The entries stay on this list. Send a photo of Tally's error from the <a href="#/help">Help</a> page (Report a problem). Once it is fixed, download and import again: it will not make double entries.`;
         };
       };
       tlEnt();
