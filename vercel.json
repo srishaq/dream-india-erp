@@ -13,7 +13,7 @@
   },
   "headers": [
     {
-      "source": "/((?!site$|site\\.html|purchase$|purchase\\.html|drawings$|drawings\\.html|contracts$|contracts\\.html|hr$|hr\\.html|chat$|chat\\.html|cad$|cad\\.html|cad/|tower/).*)",
+      "source": "/((?!site$|site\\.html|purchase$|purchase\\.html|drawings$|drawings\\.html|contracts$|contracts\\.html|boq$|boq\\.html|hr$|hr\\.html|chat$|chat\\.html|cad$|cad\\.html|cad/|tower/).*)",
       "headers": [
         {
           "key": "X-Frame-Options",
@@ -71,7 +71,7 @@
       ]
     },
     {
-      "source": "/(site|purchase|drawings|contracts|hr)(.html)?",
+      "source": "/(site|purchase|drawings|contracts|boq|hr)(.html)?",
       "headers": [
         {
           "key": "X-Frame-Options",

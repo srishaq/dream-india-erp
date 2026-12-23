@@ -75,6 +75,7 @@ function woForm(w) {
   open(`<div class="top"><h3>${w ? esc(w.no) + ' · work order' : 'New work order'}</h3><button class="x" data-close>×</button></div>
     <div class="form"><label class="field">Contractor<input name="contractor" value="${esc(w && w.contractor)}" maxlength="120"></label><label class="field">Issued by<select name="company">${D.companies.map((c) => `<option ${(w ? w.company : 'Prime Realtors') === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       <label class="field wide">Scope<input name="scope" value="${esc(w && w.scope)}" maxlength="300" placeholder="e.g. Civil work: RCC frame, masonry, plaster, waterproofing (part material)"></label>
+      <label class="field">BOQ package<select name="package"><option value="">Choose…</option>${['Civil and structure', 'Plumbing', 'Electrical', 'ELV', 'Fire fighting', 'HVAC', 'Lifts', 'Finishes', 'Other'].map((x) => `<option ${w && w.package === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <label class="field">Work order date<input type="date" name="date" value="${esc(w ? w.date : today())}"></label><label class="field">Contractor PAN<input name="pan" value="${esc(w && w.pan)}" maxlength="10"></label><label class="field">Contractor GSTIN<input name="gstin" value="${esc(w && w.gstin)}" maxlength="15"></label>
       <label class="field">How is the contractor paid?<select name="mode"><option value="schedule" ${mode === 'schedule' ? 'selected' : ''}>% of contract value, by stage</option><option value="items" ${mode === 'items' ? 'selected' : ''}>Item rates × quantity</option></select></label></div>
     <div class="box" id="schedBox"><h4>Contract value and payment schedule</h4><div class="form">
@@ -133,7 +134,7 @@ function woForm(w) {
       ? stageRows().map((r) => ({ id: r.dataset.item || undefined, desc: g(r, 'desc'), pct: g(r, 'pct'), count: g(r, 'count'), link: g(r, 'tower') ? { tower: g(r, 'tower') } : null, slabFrom: g(r, 'slabFrom') }))
       : $$('#witems .irow').map((r) => ({ id: r.dataset.item || undefined, desc: g(r, 'desc'), unit: g(r, 'unit'), rate: g(r, 'rate'), qty: g(r, 'qty'), link: g(r, 'tower') ? { tower: g(r, 'tower') } : null, perSlab: g(r, 'perSlab') }));
     const advOpt = $('#sheet [name=advanceAt]').selectedOptions[0];
-    const data = { mode, area: v('area'), sqftRate: v('sqftRate'), contractor: v('contractor'), company: v('company'), scope: v('scope'), date: v('date'), pan: v('pan'), gstin: v('gstin'), gstPct: v('gstPct'), payDays: v('payDays'),
+    const data = { mode, area: v('area'), sqftRate: v('sqftRate'), contractor: v('contractor'), company: v('company'), scope: v('scope'), package: v('package'), date: v('date'), pan: v('pan'), gstin: v('gstin'), gstPct: v('gstPct'), payDays: v('payDays'),
       retentionPct: v('retentionPct'), tdsPct: v('tdsPct'), advance: v('advance'), advanceRecoveryPct: v('advanceRecoveryPct'),
       advanceAt: advOpt && advOpt.value && !/^i\d+$/.test(advOpt.value) ? advOpt.value : undefined, advanceAtIndex: advOpt && advOpt.value && /^i\d+$/.test(advOpt.value) ? +advOpt.dataset.i : undefined,
       recoveries: $$('#wrec .irow').map((r) => ({ id: r.dataset.rec || undefined, name: g(r, 'name'), total: g(r, 'total'), perBill: g(r, 'perBill') })),
