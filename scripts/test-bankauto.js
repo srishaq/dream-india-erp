@@ -360,7 +360,8 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(off.ownReturns, 1, 'a dry run shows it before it is switched on');
     const offReal = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank 501 - 30%.xlsx', data: b64(r501()) }] });
     assert.ok(!offReal.ownReturns); assert.equal(await db.one("select count(*)::int as n from acc_receipts where reverses = 'PO90001'").then((x) => x.n), 0);
-    await db.q("insert into settings (key, value) values ('own-cheque-returns', $1) on conflict (key) do update set value = excluded.value", [{ on: true }]);
+    const sw = await admin('/api/bank-auto', { action: 'settings', own_cheque_returns: true }); assert.equal(sw.status, 200, sw.error);
+    assert.ok((await db.one("select value from settings where key = 'own-cheque-returns'")).value.on);
     assert.equal(bs.isReturn('BY CLG(REJ)FUNDS INSUFFICIENT'), true); assert.equal(bs.isReturn('INWARD CHQ RETURN CHRGS FOR 12-OCT-2026'), false);
     const r = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank 501 - 30%.xlsx', data: b64(r501()) }] });
     assert.equal(r.status, 200, r.error); assert.equal(r.ownReturns, 1);

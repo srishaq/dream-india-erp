@@ -55,6 +55,12 @@ module.exports = route({
       if (b.statement_start != null) { if (!/^\d{4}-\d{2}-\d{2}$/.test(b.statement_start)) throw fail(400, 'Enter the date lines are checked from.'); v.statement_start = b.statement_start; }
       if (b.statement_folders != null) v.statement_folders = String(b.statement_folders).split(/[\s,]+/).map((x) => (x.match(/folders\/([\w-]{10,})/) || [null, x])[1]).filter((x) => /^[\w-]{10,}$/.test(x)).join(',');
       for (const k of ['pdc_to', 'pdc_cc']) if (b[k] != null) v[k] = String(b[k]).split(/[\s,;]+/).filter((e) => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(e)).join(', ');
+      // returned cheques we issued (lib/bank-statements.js): switched on here once a dry run on the live statements is right
+      if (b.own_cheque_returns != null) {
+        if (b.own_cheque_returns) await db.q("insert into settings (key, value) values ('own-cheque-returns', $1) on conflict (key) do update set value = excluded.value", [{ on: true, by: u.name, at: new Date().toISOString() }]);
+        else await db.q("delete from settings where key = 'own-cheque-returns'");
+        await audit.record(db.q, { user: u, action: 'settings', entity: 'bank-auto', entityId: 'own-cheque-returns', after: { on: !!b.own_cheque_returns } });
+      }
       await db.tx(async (t) => {
         for (const [k, val] of Object.entries(v)) await t.q('insert into acc_settings (book, key, value) values ($1, $2, $3) on conflict (book, key) do update set value = excluded.value', [require('../lib/book').cur(), k, val]);
         await audit.record(t.q, { user: u, action: 'settings', entity: 'bank-auto', entityId: require('../lib/book').cur(), after: v });
