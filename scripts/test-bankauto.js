@@ -345,6 +345,36 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(r2.added.payments, 0);
     await db.q("delete from settings where key = 'rera-sweeps'");
   });
+  await step('a cheque we issued that comes back unpaid (BY CLG(REJ)): the credit reverses its payment, the PDC is Bounced; the return charge is a payment (24 Dec 2026)', async () => {
+    const r501 = () => makeXlsx('092872400000501-30%', [
+      ['Txn Date', 'Value Date', 'Description', 'Cheque No', 'Dr/Cr', 'INWARD', 'OUTWARD', 'Running Total', 'FLAT NO', 'TALLY NAME', 'COLLECTION TEAM'],
+      ['12-10-2026 11:00:00', '12-10-2026', 'CTS CLG NUN TEST CONCRETE CO ICICI BANK', '064321', 'D', null, 181112, '8,18,888.00', '', '', ''],
+      ['12-10-2026 18:00:00', '12-10-2026', 'BY CLG(REJ)FUNDS INSUFFICIENT', '064321', 'C', 181112, null, '10,00,000.00', '', '', ''],
+      ['14-10-2026 10:00:00', '14-10-2026', 'INWARD CHQ RETURN CHRGS FOR 12-OCT-2026', 0, 'D', null, 500, '9,99,500.00', '', '', ''],
+    ]);
+    await db.q(`insert into acc_payments (book, ref_id, txn_date, bank, description, reference, amount, head, payee, source)
+      values ('signature', 'PO90001', '2026-10-12', 'Yes RERA 30% (0501)', 'CTS CLG NUN TEST CONCRETE CO ICICI BANK', '64321', 181112, 'RMC', 'TEST CONCRETE CO', 'test')`);
+    await db.q(`insert into acc_pdc (book, pdc_type, purpose, issued_to, amount, bank, due_date, cheque_no, cheque_status, cleared_on)
+      values ('signature', 'Purchase', 'Other', 'TEST CONCRETE CO', 181111.85, 'Yes RERA 30% (0501)', '2026-10-12', '064321', 'Cleared', '2026-10-12')`);
+    const off = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank 501 - 30%.xlsx', data: b64(r501()) }], dryRun: true });
+    assert.equal(off.ownReturns, 1, 'a dry run shows it before it is switched on');
+    const offReal = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank 501 - 30%.xlsx', data: b64(r501()) }] });
+    assert.ok(!offReal.ownReturns); assert.equal(await db.one("select count(*)::int as n from acc_receipts where reverses = 'PO90001'").then((x) => x.n), 0);
+    await db.q("insert into settings (key, value) values ('own-cheque-returns', $1) on conflict (key) do update set value = excluded.value", [{ on: true }]);
+    assert.equal(bs.isReturn('BY CLG(REJ)FUNDS INSUFFICIENT'), true); assert.equal(bs.isReturn('INWARD CHQ RETURN CHRGS FOR 12-OCT-2026'), false);
+    const r = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank 501 - 30%.xlsx', data: b64(r501()) }] });
+    assert.equal(r.status, 200, r.error); assert.equal(r.ownReturns, 1);
+    const rec = await db.one("select * from acc_receipts where book = 'signature' and reverses = 'PO90001'");
+    assert.equal(Number(rec.amount), 181112); assert.equal(rec.head, 'RMC'); assert.equal(rec.payer_name, 'TEST CONCRETE CO'); assert.equal(rec.bank, 'Yes RERA 30% (0501)'); assert.match(rec.remark, /reverses Payments Out PO90001/);
+    const pay = await db.one("select returned_by, remark from acc_payments where ref_id = 'PO90001'"); assert.equal(pay.returned_by, rec.ref_id); assert.match(pay.remark, /returned unpaid on 12-Oct-2026/);
+    const pdcRow = await db.one("select cheque_status, cleared_on from acc_pdc where cheque_no = '064321'"); assert.equal(pdcRow.cheque_status, 'Bounced'); assert.equal(pdcRow.cleared_on, null);
+    const chg = await db.q("select amount from acc_payments where book = 'signature' and description like 'INWARD CHQ RETURN CHRGS%'"); assert.deepEqual(chg.map((x) => +x.amount), [500]);
+    assert.ok(!r.differences.some((d) => d.what === 'Cheque return not matched to a deposit'));
+    assert.ok(!r.differences.some((d) => /REJ/.test(d.description || '')), 'the returned credit is not listed as not kept');
+    const again = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank 501 - 30%.xlsx', data: b64(r501()) }] });
+    assert.equal(again.added.receipts + again.added.payments, 0); assert.ok(!again.ownReturns);
+    await db.q("delete from settings where key = 'own-cheque-returns'");
+  });
   console.log(`bank auto, PDC and CA: ${n} checks passed`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
