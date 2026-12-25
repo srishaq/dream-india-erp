@@ -95,6 +95,11 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     // from Bills & vendors, by the bill no. typed
     const r2 = await admin('/api/bills', { action: 'note-save', data: { kind: 'Debit Note', party: v0.vendor.name, date: '2026-12-21', amount: 500, billNo: bill.billNo } });
     assert.equal(r2.ok, true, r2.error); assert.equal(r2.bill, bill.billNo);
+    // a mistake corrected: the amount changes and the bill's adjustment with it
+    const e = await admin('/api/bills', { action: 'note-save', id: r2.id, data: { kind: 'Debit Note', party: v0.vendor.name, date: '2026-12-21', amount: 700, billNo: bill.billNo, reason: 'corrected' } });
+    assert.equal(e.ok, true, e.error); assert.equal(e.id, r2.id);
+    const ve = await admin('/api/bills?vendor=' + encodeURIComponent(key)); const ne = ve.allNotes.find((x) => x.ref === r2.ref);
+    assert.equal(ne.amount, 700); assert.equal(ne.adjusted, 700); assert.equal(ne.narration, 'corrected');
     assert.equal((await admin('/api/bills', { action: 'note-save', data: { kind: 'Debit Note', party: v0.vendor.name, date: '2026-12-21', amount: 500, billNo: 'NO-SUCH-1' } })).status, 400);
   });
 

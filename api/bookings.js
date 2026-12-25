@@ -78,7 +78,12 @@ async function detail(u, id) {
      order by a.at desc, a.id desc limit 150`, [String(b.id), receipts.map((r) => String(r.id)), demands.map((d) => String(d.id))]).catch(() => []);
   const rg = await db.one(`select ${REG_COLS} from bookings b join units u on u.id = b.unit_id where b.id = $1`, [id]).catch(() => ({}));
   const papersBy = b.reg_papers_by ? (await db.one('select name from users where id = $1', [b.reg_papers_by]))?.name : null;
-  return { booking: b, unit, applicants, demands, receipts, balance, plan, cancellation, earlier, current, transfer, history, regSteps: regSteps(b, rg || {}), regPapersBy: papersBy };
+  // TDS the buyer has deposited on the income-tax portal for this flat, as the accounts team's TDS Tracker records it
+  // (Rafi Sir, 25 Dec 2026): so CRM can see what TDS is still to come and follow it up
+  const pcode = (await db.one('select p.code from units u join projects p on p.id = u.project_id where u.id = $1', [b.unit_id]).catch(() => null))?.code;
+  const tdsTracker = unit ? await db.one(`select coalesce(sum(tds_amount), 0) as amount, count(*)::int as n, max(paid_on) as last from acc_tds_entries where book = $1 and upper(unit_no) = upper($2)`,
+    [require('../lib/book').bookOfCode(pcode), unit.unit_no]).catch(() => null) : null;
+  return { tdsTracker, booking: b, unit, applicants, demands, receipts, balance, plan, cancellation, earlier, current, transfer, history, regSteps: regSteps(b, rg || {}), regPapersBy: papersBy };
 }
 
 function cleanApplicants(list) {

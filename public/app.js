@@ -1739,6 +1739,18 @@
         })()}${kpi(inr(bal.outstanding), 'balance due')}${kpi(inr(bal.overdue), 'overdue', toNum(bal.overdue) > 0 ? 'bad' : '')}${kpi(inr(bal.gst_outstanding), 'GST due')}${kpi(nextDue ? fmtD(nextDue) : '—', 'last demand due')}</div>
       </div>
       ${notes.map((n) => `<div class="note" style="margin-bottom:12px">${n}</div>`).join('')}
+      ${(() => {
+        // TDS (1% under 194-IA when the agreement value is ₹50 lakh or more) for CRM to follow up (Rafi Sir, 25 Dec 2026):
+        // due on what the buyer has paid so far, what the TDS Tracker shows deposited on the portal, and the balance
+        if (b.status !== 'active') return '';
+        const av = toNum(b.agreement_value); if (!av) return '';
+        if (av < 5000000) return `<div class="panel" style="padding:10px 14px"><b>TDS</b> <span class="small muted">Agreement value under ₹50 lakh: no TDS is due on this flat.</span></div>`;
+        const paid = toNum(bal.credit_av), dueFull = Math.round(av * 0.01), dueNow = Math.round(paid * 0.01);
+        const portal = toNum((d.tdsTracker || {}).amount), crmTds = toNum(bal.received_tds), left = Math.round(dueNow - portal);
+        return `<div class="panel" style="padding:10px 14px"><b>TDS</b> <span class="small muted">1% of what the buyer pays, deposited by the buyer on the income-tax portal</span>
+          <div class="kpis" style="margin-top:6px">${kpi(inr(dueFull), 'TDS on the full agreement value')}${kpi(inr(paid), 'paid so far against the AV')}${kpi(inr(dueNow), 'TDS due on that (1%)')}${kpi(inr(portal), 'TDS received on the portal' + ((d.tdsTracker || {}).n ? ` (${d.tdsTracker.n})` : ''))}${kpi(inr(Math.max(left, 0)), left > 0 ? 'TDS still to follow up' : 'TDS balance', left > 100 ? 'warn' : '')}</div>
+          ${crmTds && Math.abs(crmTds - portal) > 100 ? `<p class="small muted" style="margin:4px 0 0">CRM receipts show ₹${Math.round(crmTds).toLocaleString('en-IN')} as TDS; the TDS Tracker shows ₹${Math.round(portal).toLocaleString('en-IN')}. Accounts update the tracker from the portal.</p>` : ''}</div>`;
+      })()}
       <div id="ffVerify"></div>
       ${cancelBox}
       ${primary.length || more.length ? `<div class="ff-actions">${primary.join('')}${more.length ? `<details class="ff-more"><summary class="btn ghost">More ▾</summary><div class="ff-menu">${more.join('')}</div></details>` : ''}</div>` : ''}
@@ -4608,7 +4620,7 @@
         ${d.onAccount.map((p) => `<tr><td>${esc(p.ref)}</td><td>${fmtD(p.date)}</td><td>${esc(p.head || '')}</td><td>${esc(p.billNo)}</td><td class="num">${inr(p.amount)}</td><td class="num"><b>${inr(p.left)}</b></td></tr>`).join('')}</table></div>` : ''}
       <h3>Debit / credit notes <span class="small muted">(from Tally, and entered here)</span></h3>
       ${d.allNotes.length ? `<div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Note no.</th><th>Reason / narration</th><th class="num">Amount</th><th>Set against</th><th class="num">Not adjusted</th><th></th></tr>${d.allNotes.map((n) => `<tr><td>${esc(n.type)}<br><span class="small muted">${esc(n.ref)}${n.manual ? ' · ' + esc(n.tally) : ''}</span></td><td>${fmtD(n.date)}</td><td>${esc(n.no || '')}</td><td class="small">${esc((n.narration || '').slice(0, 120))}</td><td class="num">${inr(n.amount, 2)}</td>
-        <td class="small">${n.against.length ? n.against.map((a) => `bill ${esc(a.bill)} ${inr(a.amount)}`).join('<br>') : '<span class="muted">not against a bill</span>'}</td><td class="num"><b>${inr(n.left, 2)}</b></td><td>${ed && n.left > 1 && /^debit/i.test(n.type) && d.bills.some((b) => b.outstanding > 1) ? `<div style="display:flex;gap:4px;flex-wrap:wrap"><select data-nbill="${esc(n.ref)}" style="max-width:190px">${d.bills.filter((b) => b.outstanding > 1).map((b) => `<option value="${b.id}">${esc(b.billNo)} · ${inr(b.outstanding)} due</option>`).join('')}</select><input data-namt="${esc(n.ref)}" value="${n.left}" style="width:100px"><button class="small" data-nset="${esc(n.ref)}">Settle</button></div>` : ''}${ed && n.manual ? ` <button class="ghost small" data-nrm="${n.id}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="small muted">No debit or credit notes for this vendor yet.</p>'}
+        <td class="small">${n.against.length ? n.against.map((a) => `bill ${esc(a.bill)} ${inr(a.amount)}`).join('<br>') : '<span class="muted">not against a bill</span>'}</td><td class="num"><b>${inr(n.left, 2)}</b></td><td>${ed && n.left > 1 && /^debit/i.test(n.type) && d.bills.some((b) => b.outstanding > 1) ? `<div style="display:flex;gap:4px;flex-wrap:wrap"><select data-nbill="${esc(n.ref)}" style="max-width:190px">${d.bills.filter((b) => b.outstanding > 1).map((b) => `<option value="${b.id}">${esc(b.billNo)} · ${inr(b.outstanding)} due</option>`).join('')}</select><input data-namt="${esc(n.ref)}" value="${n.left}" style="width:100px"><button class="small" data-nset="${esc(n.ref)}">Settle</button></div>` : ''}${ed && n.manual ? ` <button class="ghost small" data-ned="${n.id}">Edit</button> <button class="ghost small" data-nrm="${n.id}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="small muted">No debit or credit notes for this vendor yet.</p>'}
       ${ed ? '<div class="actions"><button class="ghost" data-addnote="Debit Note">+ Add a debit note</button><button class="ghost" data-addnote="Credit Note">+ Add a credit note</button><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>' : '<div class="actions"><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>'}
       ${ed ? '<div class="actions"><button class="ghost" data-add>+ Add a bill for this vendor</button></div>' : ''}`;
     document.body.appendChild(dl); dl.showModal();
@@ -4620,17 +4632,20 @@
       if (ns) { const ref = ns.dataset.nset, billId = +dl.querySelector(`[data-nbill="${ref}"]`).value, amount = dl.querySelector(`[data-namt="${ref}"]`).value;
         api('/api/bills', { action: 'link', billId, noteRef: ref, amount }).then(() => { toast('Settled against the bill.'); dl.close(); dl.remove(); vendorLedger(key); }).catch((x) => alert(x.message)); return; }
       const rm = e.target.closest('[data-nrm]'); if (rm) { const reason = prompt('Why is this note removed?'); if (!reason) return; api('/api/bills', { action: 'note-remove', id: +rm.dataset.nrm, reason }).then(() => { dl.close(); dl.remove(); vendorLedger(key); }).catch((x) => alert(x.message)); return; }
-      const an = e.target.closest('[data-addnote]');
-      if (an) {
-        const kind = an.dataset.addnote, open = d.bills.filter((b) => b.outstanding > 1);
-        dialog(`<h2>${esc(kind)} · ${esc(v.name)}</h2><input type="hidden" name="kind" value="${esc(kind)}">
+      const an = e.target.closest('[data-addnote]'), ned = e.target.closest('[data-ned]');
+      if (an || ned) {
+        const N0 = ned ? d.allNotes.find((x) => x.manual && x.id === +ned.dataset.ned) : null; // a note entered here, being corrected
+        const kind = N0 ? N0.type : an.dataset.addnote, open = d.bills.filter((b) => b.outstanding > 1 || (N0 && b.id === N0.billId));
+        const dl2 = dialog(`<h2>${N0 ? 'Correct the ' : ''}${esc(kind)} · ${esc(v.name)}</h2><input type="hidden" name="kind" value="${esc(kind)}">
           <div class="row"><div><label>Date of the note</label><input type="date" name="date" value="${todayIso()}" required></div></div>
           <div class="row"><div><label>Note no. (vendor's)</label><input name="no"></div><div><label>Against bill (optional)</label><select name="billId"><option value="">Not against a bill</option>${open.map((b) => `<option value="${b.id}">${esc(b.billNo)} · ${fmtD(b.billDate)} · outstanding ${inr(b.outstanding)}</option>`).join('')}</select></div></div>
           <div class="row4"><div><label>Amount before GST</label><input name="taxable" inputmode="decimal"></div><div><label>CGST</label><input name="cgst" inputmode="decimal"></div><div><label>SGST</label><input name="sgst" inputmode="decimal"></div><div><label>IGST</label><input name="igst" inputmode="decimal"></div></div>
           <label>Total of the note (₹)</label><input name="amount" inputmode="decimal" required>
           <label>Reason</label><input name="reason" maxlength="500" placeholder="e.g. short supply, rate difference, rejected material">
           <p class="small muted">It shows in this vendor's ledger at once. It stays in the ERP: it is not sent to Tally.</p>`,
-          async (x) => { await api('/api/bills', { action: 'note-save', data: { ...x, party: v.name } }); toast('Note saved.'); dl.close(); dl.remove(); vendorLedger(key); });
+          async (x) => { await api('/api/bills', { action: 'note-save', id: N0 ? N0.id : undefined, data: { ...x, party: v.name } }); toast(N0 ? 'Note corrected.' : 'Note saved.'); dl.close(); dl.remove(); vendorLedger(key); });
+        if (N0) { const f2 = $('form', dl2); f2.date.value = N0.date || todayIso(); f2.no.value = N0.no || ''; f2.billId.value = N0.billId || ''; f2.amount.value = N0.amount; f2.reason.value = N0.narration || '';
+          for (const k of ['taxable', 'cgst', 'sgst', 'igst']) f2[k].value = N0[k] != null ? N0[k] : ''; }
         return;
       }
       if (e.target.closest('[data-stmt]')) {

@@ -110,10 +110,18 @@ module.exports = route({
       }
       const bill = billId ? await db.one('select * from acc_vendor_bills where id = $1 and book = $2', [billId, book]) : null;
       if (billId && !bill) throw fail(404, 'That bill is not there.');
-      const row = await db.one(`insert into acc_vendor_notes (book, kind, note_no, note_date, party, taxable, cgst, sgst, igst, amount, reason, bill_id, created_by) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-        [book, kind, str(x.no, 60) || null, x.date, party, v.taxable, v.cgst, v.sgst, v.igst, v.amount, str(x.reason, 500) || null, billId, u.id]);
+      // editing a note entered here (a mistake corrected, 25 Dec 2026): the same checks; its adjustment is made again
+      const editId = intOr(d.id);
+      const before = editId ? await db.one('select * from acc_vendor_notes where id = $1 and book = $2 and not removed', [editId, book]) : null;
+      if (editId && !before) throw fail(404, 'That note is not there.');
+      const row = before
+        ? await db.one(`update acc_vendor_notes set kind = $2, note_no = $3, note_date = $4, party = $5, taxable = $6, cgst = $7, sgst = $8, igst = $9, amount = $10, reason = $11, bill_id = $12 where id = $1 returning id`,
+          [before.id, kind, str(x.no, 60) || null, x.date, party, v.taxable, v.cgst, v.sgst, v.igst, v.amount, str(x.reason, 500) || null, billId])
+        : await db.one(`insert into acc_vendor_notes (book, kind, note_no, note_date, party, taxable, cgst, sgst, igst, amount, reason, bill_id, created_by) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
+          [book, kind, str(x.no, 60) || null, x.date, party, v.taxable, v.cgst, v.sgst, v.igst, v.amount, str(x.reason, 500) || null, billId, u.id]);
+      if (before) await db.q("delete from acc_bill_links where book = $1 and kind = 'note' and note_ref = $2", [book, 'VN' + row.id]);
       if (bill && kind === 'Debit Note') await B.addLink(db, { book, billId: bill.id, noteRef: 'VN' + row.id, amount: v.amount, how: 'linked by hand', user: u });
-      await log('vendor-note', row.id, null, { kind, party, amount: v.amount, bill: bill ? bill.inv_no || bill.vch_no : null });
+      await log(before ? 'vendor-note-edit' : 'vendor-note', row.id, before, { kind, party, amount: v.amount, bill: bill ? bill.inv_no || bill.vch_no : null });
       return res.json({ ok: true, id: row.id, ref: 'VN' + row.id, bill: bill ? bill.inv_no || bill.vch_no : null });
     }
     if (a === 'note-remove') {

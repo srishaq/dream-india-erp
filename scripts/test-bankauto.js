@@ -390,6 +390,8 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const row = await db.one("select unit_no, paid_on::text as d, challan_no, form16b, ref_id from acc_tds_entries where challan_no = 'ACK9002'");
     assert.equal(row.unit_no, 'B-2002'); assert.equal(row.d, '2026-12-14'); assert.equal(row.form16b, 'No'); assert.match(row.ref_id, /^TDS\d+/);
     assert.equal((await admin('/api/accounts', { action: 'tds-import-preview', file: b64(x) })).already, 2, 'not twice');
+    const bk = await db.one("select b.id from bookings b join units u on u.id = b.unit_id where u.unit_no = 'A-1001' and b.status = 'active' limit 1");
+    if (bk) { const d = await admin('/api/bookings?id=' + bk.id); assert.equal(Number(d.tdsTracker.amount), 4000, 'the flat page shows the TDS from the tracker'); }
   });
   console.log(`bank auto, PDC and CA: ${n} checks passed`);
   server.close(); process.exit(0);
