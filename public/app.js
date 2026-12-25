@@ -2977,7 +2977,7 @@
     const d = await api('/api/accounts?reg=cancellations&limit=1000&filter=');
     const isDone = (s) => /^(done|nothing to refund)/i.test(String(s || '').trim());
     const rows = d.rows.map((r) => {
-      // paid: the list's figure, or what the books show the old buyer paid; due: the refund decided (RTGS + WHITE, or the
+      // paid: the list's figure, or what the books show the old buyer paid; due: the refund decided (RTGS + Bank, or the
       // refund due), else what was paid; refunded: what the books show paid back to the old buyer
       const st = isDone(r.refund_status) ? 'Refunded' : /chq|cheque|issued/i.test(r.refund_status || '') ? 'Cheque issued' : 'To refund';
       const paid = toNum(r.received) || toNum(r.books_received);
@@ -3001,7 +3001,7 @@
       document.querySelectorAll('#cvT tr[data-u]').forEach((tr) => (tr.onclick = () => { store.set('erp_acc_cancellations', JSON.stringify({ q: tr.dataset.u, filter: '' })); go('#/reg-cancellations/full'); }));
       document.querySelectorAll('#cvTabs button').forEach((b) => b.classList.toggle('ghost', b.dataset.t !== tab));
     };
-    $('#page').innerHTML = `<div class="page-head"><div><h1>Cancelled flats & refunds</h1><p class="muted">Every cancelled booking: what the old buyer paid, the refund due (RTGS + WHITE as decided), what the books (Tally) show paid back to them, and what is still to refund. Tap a flat to see or edit all its details.</p></div>
+    $('#page').innerHTML = `<div class="page-head"><div><h1>Cancelled flats & refunds</h1><p class="muted">Every cancelled booking: what the old buyer paid, the refund due (RTGS + Bank as decided), what the books (Tally) show paid back to them, and what is still to refund. Tap a flat to see or edit all its details.</p></div>
         <div class="actions" style="margin:0"><a class="btn ghost" href="#/reg-cancellations/full">Full register (edit, Excel)</a></div></div>
       <div class="panel"><div class="kpis">
         <div class="kpi"><b>${rows.length}</b><span>cancelled flats</span></div>
@@ -5135,7 +5135,7 @@
         <div class="row" style="grid-template-columns:1fr 1fr 1fr"><div><label>Receipt Register (.xlsx)</label><input type="file" id="tr" accept=".xlsx"></div><div><label>Payment Register (.xlsx)</label><input type="file" id="tp" accept=".xlsx"></div><div><label>Contra Register (.xlsx)</label><input type="file" id="tc" accept=".xlsx"></div></div>
         <div class="actions"><button class="ghost" id="tpv">Read the files and check them</button><button id="tim">Import from Tally</button></div><div id="tout"></div></div>` : ''}
       ${!imp.live ? `<div class="panel"><h2>Cancelled flats: the refund list</h2>
-        <p class="muted">Upload the accounts team's refund sheet (the "Unit Refund" tab: Cancellation Date, Unit, Refund Status, Client Name, Cleared, RTGS, WHITE). Each row goes into Accounts → Cancelled flats, where it is checked against the CRM and the books. Rows from an earlier upload are replaced; rows typed in the ERP stay.</p>
+        <p class="muted">Upload the accounts team's refund sheet (the "Unit Refund" tab: Cancellation Date, Unit, Refund Status, Client Name, Cleared, RTGS, Bank). Each row goes into Accounts → Cancelled flats, where it is checked against the CRM and the books. Rows from an earlier upload are replaced; rows typed in the ERP stay.</p>
         ${imp.lastRefunds ? `<p class="ok">Last uploaded ${fmtDate(imp.lastRefunds.created_at)} by ${esc(imp.lastRefunds.by_name || '')}: ${imp.lastRefunds.after.rows} cancellations, ${imp.lastRefunds.after.pending} not refunded yet (${inr(imp.lastRefunds.after.pendingAmount)}).</p>` : ''}
         <div class="row"><div><label>Refund list (.xlsx)</label><input type="file" id="rfl" accept=".xlsx"></div><div></div></div>
         <div class="actions"><button id="rfi">Upload the refund list</button></div></div>` : ''}
