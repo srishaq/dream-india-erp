@@ -79,6 +79,7 @@ async function receiptWhatsapp(id, u, again = false) {
   return w;
 }
 
+const pdcLimit = () => new Date(Date.now() + 5.5 * 3600e3 + 366 * 864e5).toISOString().slice(0, 10);
 module.exports = route({
   GET: async (req, res) => {
     const u = await auth.guard(req, res); if (!u) return;
@@ -139,7 +140,9 @@ module.exports = route({
       const amount = toPaise(b.amount);
       if (!(amount > 0)) throw fail(400, 'Enter the amount received.');
       const on = /^\d{4}-\d{2}-\d{2}$/.test(b.receivedOn || '') ? b.receivedOn : null;
-      if (!on || on > today()) throw fail(400, 'Enter the date received (not in the future).');
+      // a post-dated cheque is entered the day the buyer hands it over, with the cheque's date (Rafi Sir with CRM, 25 Dec
+      // 2026): it waits as a PDC, cannot be marked deposited before its date, and counts only once the bank shows it
+      if (!on || on > (b.mode === 'cheque' ? pdcLimit() : today())) throw fail(400, b.mode === 'cheque' ? 'Enter the date received, or the cheque\'s date for a post-dated cheque (up to a year ahead).' : 'Enter the date received (not in the future). A post-dated cheque is entered as a cheque, with its date.');
       const splits = {};
       let sum = 0;
       for (const h of HEADS) {
@@ -207,7 +210,9 @@ module.exports = route({
       const g = await JF.ofBooking(first.id); if (!g) throw fail(400, `${first.unit_no} is not set up as a jodi flat.`);
       const amount = toPaise(b.amount); if (!(amount > 0)) throw fail(400, 'Enter the amount received.');
       const on = /^\d{4}-\d{2}-\d{2}$/.test(b.receivedOn || '') ? b.receivedOn : null;
-      if (!on || on > today()) throw fail(400, 'Enter the date received (not in the future).');
+      // a post-dated cheque is entered the day the buyer hands it over, with the cheque's date (Rafi Sir with CRM, 25 Dec
+      // 2026): it waits as a PDC, cannot be marked deposited before its date, and counts only once the bank shows it
+      if (!on || on > (b.mode === 'cheque' ? pdcLimit() : today())) throw fail(400, b.mode === 'cheque' ? 'Enter the date received, or the cheque\'s date for a post-dated cheque (up to a year ahead).' : 'Enter the date received (not in the future). A post-dated cheque is entered as a cheque, with its date.');
       // the ERP divides it between the flats by itself (by what each owes now), unless the parts are given
       const given = Array.isArray(b.parts) && b.parts.some((p) => toPaise(p.amount) > 0);
       const parts = (given ? b.parts : JF.split(rupees(amount), g.flats).map((f) => ({ bookingId: f.bookingId, amount: f.amount }))).map((p) => ({ f: g.flats.find((f) => f.bookingId === intOr(p.bookingId)), paise: toPaise(p.amount) })).filter((p) => p.paise > 0);

@@ -114,6 +114,15 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const a = await db.one('select bank_acc_id from receipts where id = $1', [x.id]), b = await db.one('select bank_acc_id from receipts where id = $1', [y.id]);
     assert.equal(a.bank_acc_id, l1); assert.equal(b.bank_acc_id, l2);
   });
+  await step('a post-dated cheque is entered with its date, cannot be deposited before it, and is not chased as late (25 Dec 2026)', async () => {
+    const b = bks[3] || bks[0];
+    const f = await admin('/api/receipts', { action: 'create', bookingId: b.id, receivedOn: day(10), amount: 250000, mode: 'cheque', instrumentNo: '777001', splits: { av: 250000 } });
+    assert.equal(f.ok, true, f.error);
+    assert.equal((await admin('/api/receipts', { action: 'create', bookingId: b.id, receivedOn: day(10), amount: 1000, mode: 'bank', instrumentNo: 'UTRX1', splits: { av: 1000 } })).status, 400, 'a transfer is never future-dated');
+    assert.equal((await admin('/api/receipts', { action: 'create', bookingId: b.id, receivedOn: day(400), amount: 1000, mode: 'cheque', instrumentNo: '777002', splits: { av: 1000 } })).status, 400, 'not more than a year ahead');
+    const dep = await admin('/api/receipts', { action: 'deposited', ids: [f.id], on: day(0) });
+    assert.equal(dep.count, 0, 'not deposited before its date');
+  });
   console.log(`\n${n} checks passed`);
   server.close(); await db.end?.(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

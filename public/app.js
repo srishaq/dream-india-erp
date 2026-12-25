@@ -2002,6 +2002,9 @@
     if (r.bank_status === 'cleared') return `<span class="pill good">in the bank</span><br><span class="small muted">${fmtD(r.bank_on)}${r.bank_ref ? ' · ' + esc(r.bank_ref) : ''}${r.bank_match === 'flat and amount' ? ' · matched on flat and amount' : ''}</span>`;
     if (r.mode !== 'cheque' && r.mode !== 'bank') return '';
     if (r.mode === 'bank') return '<span class="small muted">not on the statement yet</span>';
+    // a post-dated cheque waits for its date (25 Dec 2026)
+    const pdc = !r.deposited_on && String(r.received_on || '').slice(0, 10) > todayIso() ? `<span class="pill">post-dated</span> <span class="small muted">deposit on ${fmtD(String(r.received_on).slice(0, 10))}</span><br>` : '';
+    if (pdc) return pdc + (r.acc_received_at ? '<span class="small muted">with Accounts</span>' : r.handed_on ? '<span class="small muted">handed over</span>' : '<span class="small muted">with CRM</span>');
     if (r.deposited_on) return `<span class="pill">deposited</span><br><span class="small muted">${fmtD(r.deposited_on)}${r.deposit_bank ? ' · ' + esc(r.deposit_bank) : ''}${r.deposited_by_name ? ' · ' + esc(r.deposited_by_name) : ''}</span>`;
     if (r.acc_received_at) return `<span class="pill">with Accounts</span><br><span class="small muted">received ${fmtD(String(r.acc_received_at).slice(0, 10))}${r.acc_received_by_name ? ' · ' + esc(r.acc_received_by_name) : ''}</span>`;
     if (r.handed_on) return `<span class="pill warn">handed over</span><br><span class="small muted">${fmtD(r.handed_on)}, not yet confirmed by Accounts</span>`;
@@ -2045,7 +2048,7 @@
       ${booking ? `<p class="muted">${esc(booking.label)}</p>` : `<label>Booking</label><input name="pick" list="bk-list" required placeholder="Type the unit number"><datalist id="bk-list">${choices.map((c) => `<option value="${esc(c.label)}">`).join('')}</datalist>`}
       <label>Payment proof <span class="small muted">screenshot of the transfer, photo of the cheque or DD, cash receipt or TDS challan</span></label>
       <input type="file" id="pfFile" accept="image/*,application/pdf"><p class="small" id="pfMsg" style="margin:4px 0 8px"></p>
-      <div class="row"><div><label>Date received</label><input type="date" name="receivedOn" max="${todayIso()}" value="${todayIso()}" required></div><div><label>Amount (₹)</label><input name="amount" inputmode="decimal" required></div></div>
+      <div class="row"><div><label>Date received <span class="small muted">(post-dated cheque: the cheque's date)</span></label><input type="date" name="receivedOn" value="${todayIso()}" required></div><div><label>Amount (₹)</label><input name="amount" inputmode="decimal" required></div></div>
       <div class="row"><div><label>Mode</label><select name="mode"><option value="bank">Bank transfer</option><option value="cheque">Cheque</option><option value="loan">Loan disbursement</option><option value="tds">TDS certificate</option><option value="other">Other</option></select></div><div><label>Bank (buyer\'s bank)</label><input name="bank" list="inBanks" autocomplete="off" placeholder="Start typing: HDFC, SBI…"><datalist id="inBanks">${INDIAN_BANKS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></div></div>
       <div class="row"><div><label>UTR / cheque no.</label><input name="instrumentNo"></div><div><label>Into account (last digits)</label><input name="accountNo"></div></div>
       <label id="splitLbl">How it splits <button type="button" class="ghost small" id="auto">Split as AV + GST</button></label>
