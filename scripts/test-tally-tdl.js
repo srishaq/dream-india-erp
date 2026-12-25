@@ -190,16 +190,23 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       await db.q(`insert into acc_vendor_bills (book, tally_key, party, bill_date, inv_no, inv_date, expense, taxable, cgst, sgst, igst, gst, total, tds_section, tds, net, manual) values
         ('signature', 'E-4', 'Alpha Concrete Pvt Ltd', '2026-12-12', 'AC-77', '2026-12-12', 'RMC - M-45', 20000, 1800, 1800, 0, 3600, 23600, '194Q', 20, 23580, true)`);
       const s1 = await admin('/api/accounts', { action: 'tally-bills' });
-      assert.deepEqual(s1.ready.map((x) => x.billNo), ['AC-77'], JSON.stringify(s1)); assert.ok(s1.waiting.some((x) => x.party === 'Beta Traders'));
+      // a vendor Tally does not have yet is made in the file (25 Dec 2026), no longer waits
+      assert.deepEqual(s1.ready.map((x) => x.billNo), ['B-1', 'AC-77'], JSON.stringify(s1)); assert.deepEqual(s1.newVendors, ['Beta Traders']);
       const f = await admin('/api/accounts', { action: 'tally-bills-file' });
-      assert.equal(f.n, 1); assert.match(f.xml, /<TALLYREQUEST>Import Data<\/TALLYREQUEST>/); assert.match(f.xml, /<VOUCHER VCHTYPE="Purchase" ACTION="Create"/);
+      assert.equal(f.n, 2); assert.match(f.xml, /<LEDGER NAME="Beta Traders" ACTION="Create">.*<PARENT>Sundry Creditors<\/PARENT>/); assert.match(f.xml, /REMOTEID="DIERP-PB6"/); assert.match(f.xml, /<TALLYREQUEST>Import Data<\/TALLYREQUEST>/); assert.match(f.xml, /<VOUCHER REMOTEID="DIERP-PB\d+" VCHTYPE="Purchase" ACTION="Create"/);
       assert.match(f.xml, /<DATE>20261212<\/DATE>/); assert.match(f.xml, /<REFERENCE>AC-77<\/REFERENCE>/);
       assert.match(f.xml, /<LEDGERNAME>RMC - M-45<\/LEDGERNAME><ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>No<\/ISPARTYLEDGER><AMOUNT>-20000.00<\/AMOUNT>/);
       assert.match(f.xml, /<LEDGERNAME>Alpha Concrete Pvt Ltd<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>23580.00<\/AMOUNT><BILLALLOCATIONS.LIST><NAME>AC-77<\/NAME><BILLTYPE>New Ref<\/BILLTYPE>/);
       const amts = [...f.xml.matchAll(/<AMOUNT>(-?[\d.]+)<\/AMOUNT><(?!\/BILL)/g)].map((m) => +m[1]); // ledger lines only
       assert.equal(Math.round(amts.reduce((a, x) => a + x, 0) * 100), 0, 'the voucher balances');
       assert.equal((await admin('/api/accounts', { action: 'tally-bills' })).ready.length, 0, 'given once');
-      const g = await admin('/api/accounts', { action: 'tally-bills-file', again: true }); assert.equal(g.n, 1); assert.match(g.xml, /AC-77/);
+      const g = await admin('/api/accounts', { action: 'tally-bills-file', again: true }); assert.equal(g.n, 2); assert.match(g.xml, /AC-77/);
+      // an expense typed as the item goes to ERP Suspense, to be moved by journal (25 Dec 2026)
+      await db.q(`insert into acc_vendor_bills (book, tally_key, party, bill_date, inv_no, inv_date, expense, taxable, cgst, sgst, igst, gst, total, tds_section, tds, net, manual) values
+        ('signature', 'E-5', 'Alpha Concrete Pvt Ltd', '2026-12-15', 'AC-88', '2026-12-15', 'M-45 FOR RAFT PUMP', 10000, 900, 900, 0, 1800, 11800, '194Q', 10, 11790, true)`);
+      const s2 = await admin('/api/accounts', { action: 'tally-bills' }); assert.equal(s2.ready.length, 1);
+      const h = await admin('/api/accounts', { action: 'tally-bills-file' }); assert.ok(!/<LEDGERNAME>M-45 FOR RAFT PUMP</.test(h.xml), 'the vendor\'s usual Tally ledger, or ERP Suspense');
+      if (s2.suspense) assert.match(h.xml, /<LEDGER NAME="ERP Suspense"/); else assert.match(h.xml, /<LEDGERNAME>RMC - M-45<\/LEDGERNAME>/);
     });
     console.log(`\n${n} Tally add-on checks passed.`);
     process.exit(0);
