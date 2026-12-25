@@ -61,6 +61,12 @@ module.exports = route({
         else await db.q("delete from settings where key = 'own-cheque-returns'");
         await audit.record(db.q, { user: u, action: 'settings', entity: 'bank-auto', entityId: 'own-cheque-returns', after: { on: !!b.own_cheque_returns } });
       }
+      // the RERA split as Contra vouchers (lib/bank-statements.js): from this date on; empty turns it off (25 Dec 2026)
+      if (b.rera_sweeps_from != null) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(b.rera_sweeps_from)) await db.q("insert into settings (key, value) values ('rera-sweeps', $1) on conflict (key) do update set value = excluded.value", [{ from: b.rera_sweeps_from, by: u.name, at: new Date().toISOString() }]);
+        else await db.q("delete from settings where key = 'rera-sweeps'");
+        await audit.record(db.q, { user: u, action: 'settings', entity: 'bank-auto', entityId: 'rera-sweeps', after: { from: b.rera_sweeps_from || null } });
+      }
       await db.tx(async (t) => {
         for (const [k, val] of Object.entries(v)) await t.q('insert into acc_settings (book, key, value) values ($1, $2, $3) on conflict (book, key) do update set value = excluded.value', [require('../lib/book').cur(), k, val]);
         await audit.record(t.q, { user: u, action: 'settings', entity: 'bank-auto', entityId: require('../lib/book').cur(), after: v });
