@@ -4080,7 +4080,7 @@
       </div>
       <div class="panel"><div class="cv-h"><h2>Cash in the bank</h2><a class="small" href="#/balances">Daily Bank Balance →</a></div>
         <div class="cv-wings">${groups.map(([name, rows, t]) => `<div class="cv-wing"><h3>${esc(name)} <span class="muted small" style="font-weight:400">· ${rows.length} account${rows.length === 1 ? '' : 's'}</span></h3><div class="cv-wrow"><span>Closing balance</span><b>${cInr(t.cl)}</b></div>
-          ${rows.map((b) => `<div class="cv-wrow small"><span>${esc(b.b)}</span><b style="font-weight:600">${cInr(b.cl)}</b></div>`).join('')}</div>`).join('') || '<p class="muted small">No bank balances entered yet.</p>'}</div></div>
+          ${rows.map((b) => `<div class="cv-wrow small"><span>${esc(b.b)}${b.asof !== undefined ? ` <span class="muted"${b.asof && b.asof !== D.asof ? ' style="color:#B42318"' : ''}>· ${b.asof ? 'as of ' + esc(b.asof) : 'no statement yet'}</span>` : ''}</span><b style="font-weight:600">${cInr(b.cl)}</b></div>`).join('')}</div>`).join('') || '<p class="muted small">No bank balances entered yet.</p>'}</div></div>
       <div class="panel"><div class="cv-h"><h2>Money in and out</h2><span class="muted small">last 12 months, from the registers</span></div>
         ${barSvg(flow.map((x) => cMon(x.m)), [{ name: 'Money in', color: '#117A65', data: flow.map((x) => x.in) }, { name: 'Money out', color: '#B42318', data: flow.map((x) => -x.out) }], { h: 240 })}</div>
       <div class="two">

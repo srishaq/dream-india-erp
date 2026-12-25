@@ -128,6 +128,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const d15 = e.find((x) => String(x.entry_date).startsWith('2026-10-15'));
     assert.equal(Number(d15.receipts), 150000); assert.equal(Number(d15.payments), 150000); assert.equal(d15.remarks, 'Yes Bank RERA 700 Ac.xlsx');
     const row = b.rows.find((x) => x.bank === 'PRIME RERA COLLECTION 100%'); assert.equal(row.perBank, 485701);
+    assert.equal(row.asOf, '2026-10-15', 'the balance says which statement day it is from');
   });
   await step('running again adds nothing; the run history and Bank Auto Check page have both runs', async () => {
     const again = await admin('/api/bank-auto', { action: 'upload', files: [{ name: 'Yes Bank RERA 700 Ac.xlsx', data: b64(rera()) }, { name: 'HDFC Bank 8650.xlsx', data: b64(hdfc()) }] });
@@ -230,6 +231,7 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const m = await admin('/api/acc-dashboard');
     assert.equal(m.status, 200, m.error);
     assert.ok(m.banks.some((b) => b.b === 'SIGNATURE - TOTAL') && m.banks.some((b) => b.b === 'GRAND TOTAL'));
+    assert.ok(m.banks.filter((b) => !/TOTAL/.test(b.b)).every((b) => typeof b.asof === 'string'));
     assert.ok(m.units.length > 0); assert.ok(m.C.AV.td > 0); assert.ok(m.tenants && m.tenants.rows.length === 2); assert.ok(m.pdc.rows.length >= 2);
     assert.equal(typeof m.D['Units in CRM'], 'number');
     const det = await admin('/api/acc-dashboard?detail=1'); assert.ok(det.R.length > 0);
