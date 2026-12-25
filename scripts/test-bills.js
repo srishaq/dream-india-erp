@@ -92,6 +92,10 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const t = await admin('/api/accounts', { action: 'tally-bills' }); assert.ok(!t.ready.some((x) => x.ref === r.ref), 'stays in the ERP, not sent to Tally');
     assert.equal((await admin('/api/bills', { action: 'note-remove', id: r.id, reason: 'test' })).ok, true);
     assert.ok(!(await admin('/api/bills?vendor=' + encodeURIComponent(key))).allNotes.some((x) => x.ref === r.ref));
+    // from Bills & vendors, by the bill no. typed
+    const r2 = await admin('/api/bills', { action: 'note-save', data: { kind: 'Debit Note', party: v0.vendor.name, date: '2026-12-21', amount: 500, billNo: bill.billNo } });
+    assert.equal(r2.ok, true, r2.error); assert.equal(r2.bill, bill.billNo);
+    assert.equal((await admin('/api/bills', { action: 'note-save', data: { kind: 'Debit Note', party: v0.vendor.name, date: '2026-12-21', amount: 500, billNo: 'NO-SUCH-1' } })).status, 400);
   });
 
   await step('the accounts team sees it; only those who enter accounts change it; Aspire\'s books are apart', async () => {

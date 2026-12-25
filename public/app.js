@@ -4465,12 +4465,13 @@
     const amt = (v) => (Math.abs(v) < 0.5 ? '—' : inr(v));
     const stPill = (s) => `<span class="pill ${s === 'Settled' ? 'good' : s === 'Not paid' ? 'bad' : s === 'Part paid' ? 'warn' : 'grey'}">${esc(s)}</span>`;
     $('#page').innerHTML = `<div class="page-head"><div><h1>Bills & vendor ledger</h1><p class="muted">Every vendor bill (from Tally, and bills added here) with the payments made against it, the debit / credit notes adjusted, and what is still outstanding. Outstanding = total − TDS − payments − notes.</p></div>
-      <div class="actions">${ed ? '<button id="blAdd">+ Add a bill</button><button class="ghost" id="blMatch">Link payments to bills</button>' : ''}</div></div>
+      <div class="actions">${ed ? '<button id="blAdd">+ Add a bill</button><button class="ghost" id="blNote">+ Add a debit note</button><button class="ghost" id="blMatch">Link payments to bills</button>' : ''}</div></div>
       <div class="panel"><div class="kpis">${kpi(String(T.bills), 'bills')}${kpi(inr(T.total), 'billed (with GST)')}${kpi(inr(T.tds), 'TDS deducted')}${kpi(inr(T.paid), 'paid against bills')}${kpi(inr(T.notes), 'debit / credit notes')}${kpi(inr(T.outstanding), 'outstanding', T.outstanding > 0 ? 'warn' : '')}</div></div>
       <div class="chips" style="margin:10px 0">${tabs.map(([k, l]) => `<button class="chip ${k === tab ? 'on' : ''}" data-bt="${k}">${esc(l)}</button>`).join('')}</div>
       <div id="blBody"></div>`;
     document.querySelectorAll('[data-bt]').forEach((b) => (b.onclick = () => { store.set('erp_bills_tab', b.dataset.bt); billsPage(); }));
     if ($('#blAdd')) $('#blAdd').onclick = () => billForm(null);
+    if ($('#blNote')) $('#blNote').onclick = () => noteForm(d.bills, null, billsPage);
     if ($('#blMatch')) $('#blMatch').onclick = async () => { const r = await api('/api/bills', { action: 'match' }); toast(`${r.linked} payment${r.linked === 1 ? '' : 's'} and notes linked (${r.byTally} by Tally voucher, ${r.byNo} by bill no., ${r.byNote} debit notes).`); billsPage(); };
     const body = $('#blBody');
     if (tab === 'bills') {
@@ -4544,13 +4545,14 @@
           ${d.freePays.map((p) => `<tr><td>${esc(p.ref)}</td><td>${fmtD(p.date)}</td><td>${esc(p.head || '')}</td><td>${esc(p.billNo)}</td><td class="num">${inr(p.left, 2)}</td><td class="num"><input style="width:120px" data-amt="p${p.id}" value="${Math.min(p.left, Math.max(b.outstanding, 0)) || p.left}"></td><td><button class="small" data-lp="${p.id}">Link</button></td></tr>`).join('')}</table></div>` : `<p class="muted">No payment to ${esc(b.party)} is free to link. (A payment shows here when its payee is the bill's vendor.)</p>`}
         ${d.freeNotes.length ? `<div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Narration</th><th class="num">Not yet adjusted</th><th class="num">Amount</th><th></th></tr>
           ${d.freeNotes.map((n) => `<tr><td>${esc(n.type)} ${esc(n.ref)}</td><td>${fmtD(n.date)}</td><td>${esc((n.narration || '').slice(0, 80))}</td><td class="num">${inr(n.left, 2)}</td><td class="num"><input style="width:120px" data-amt="n${esc(n.ref)}" value="${n.left}"></td><td><button class="small" data-ln="${esc(n.ref)}">Adjust</button></td></tr>`).join('')}</table></div>` : ''}
-        <div class="actions" style="margin-top:10px"><button class="ghost" data-edit>${b.manual ? 'Edit bill' : 'GST split, GSTIN, note'}</button>${b.manual && !d.history.some((h) => h.linkId) ? '<button class="ghost" data-del>Remove bill</button>' : ''}<button class="ghost" data-vend>Vendor ledger</button></div>` : '<div class="actions"><button class="ghost" data-vend>Vendor ledger</button></div>'}`;
+        <div class="actions" style="margin-top:10px"><button class="ghost" data-edit>${b.manual ? 'Edit bill' : 'GST split, GSTIN, note'}</button>${b.manual && !d.history.some((h) => h.linkId) ? '<button class="ghost" data-del>Remove bill</button>' : ''}<button class="ghost" data-vend>Vendor ledger</button><button class="ghost" data-bnote>+ Debit note against this bill</button></div>` : '<div class="actions"><button class="ghost" data-vend>Vendor ledger</button></div>'}`;
     document.body.appendChild(dl); dl.showModal();
     const close = () => { dl.close(); dl.remove(); };
     dl.onclick = async (e) => {
       try {
         if (e.target.closest('[data-x]')) return close();
         if (e.target.closest('[data-vend]')) { close(); return vendorLedger(b.vendor); }
+        if (e.target.closest('[data-bnote]')) { close(); return noteForm([b], { party: b.party, billNo: b.billNo }, () => billDetail(id)); }
         if (e.target.closest('[data-edit]')) { close(); return billForm(b); }
         const amtOf = (k) => (dl.querySelector(`[data-amt="${k}"]`) || {}).value;
         const lp = e.target.closest('[data-lp]'); if (lp) { await api('/api/bills', { action: 'link', billId: id, paymentId: +lp.dataset.lp, amount: amtOf('p' + lp.dataset.lp) }); close(); toast('Linked.'); return billDetail(id); }
@@ -4560,6 +4562,23 @@
       } catch (x) { alert(x.message); }
     };
     dl.addEventListener('close', () => { if (location.hash.startsWith('#/bills')) billsPage(); });
+  }
+  // A debit / credit note added from Bills & vendors (Accounts, 25 Dec 2026): the vendor, and the bill no. it is against;
+  // the bill's outstanding comes down at once. It stays in the ERP.
+  function noteForm(bills, pre, after) {
+    const vendors = [...new Set(bills.map((b) => b.party))].sort();
+    const dl = dialog(`<h2>Add a debit / credit note</h2>
+      <div class="row"><div><label>Type</label><select name="kind"><option>Debit Note</option><option>Credit Note</option></select></div><div><label>Date of the note</label><input type="date" name="date" value="${todayIso()}" required></div></div>
+      <div class="row"><div><label>Vendor</label><input name="party" list="nf-v" required value="${esc(pre ? pre.party : '')}"><datalist id="nf-v">${vendors.map((v) => `<option value="${esc(v)}">`).join('')}</datalist></div>
+        <div><label>Against bill no.</label><input name="billNo" list="nf-b" value="${esc(pre ? pre.billNo : '')}" placeholder="the vendor's invoice no."><datalist id="nf-b"></datalist></div></div>
+      <div class="row"><div><label>Note no. (vendor's)</label><input name="no"></div><div><label>Total of the note (₹)</label><input name="amount" inputmode="decimal" required></div></div>
+      <div class="row4"><div><label>Amount before GST</label><input name="taxable" inputmode="decimal"></div><div><label>CGST</label><input name="cgst" inputmode="decimal"></div><div><label>SGST</label><input name="sgst" inputmode="decimal"></div><div><label>IGST</label><input name="igst" inputmode="decimal"></div></div>
+      <label>Reason</label><input name="reason" maxlength="500" placeholder="e.g. short supply, rate difference, rejected material">
+      <p class="small muted">A debit note against a bill brings that bill's outstanding down at once. It stays in the ERP: it is not sent to Tally.</p>`,
+      async (x) => { const r = await api('/api/bills', { action: 'note-save', data: x }); toast(r.bill ? `Saved against bill ${r.bill}.` : 'Note saved.'); after(); });
+    const f = $('form', dl);
+    const fill = () => { const v = f.party.value.trim().toLowerCase(); $('#nf-b', dl).innerHTML = bills.filter((b) => b.party.toLowerCase() === v).map((b) => `<option value="${esc(b.billNo)}">${fmtD(b.billDate)} · outstanding ${inr(b.outstanding)}</option>`).join(''); };
+    f.party.addEventListener('change', fill); fill();
   }
   async function vendorLedger(key) {
     const d = await api('/api/bills?vendor=' + encodeURIComponent(key));

@@ -101,14 +101,20 @@ module.exports = route({
       if (!(v.amount > 0)) throw fail(400, 'Enter the amount of the note.');
       if (v.taxable == null) v.taxable = Math.round((v.amount - (v.cgst || 0) - (v.sgst || 0) - (v.igst || 0)) * 100) / 100;
       if (Math.abs(v.taxable + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0) - v.amount) > 1) throw fail(400, 'Amount before GST + GST must add up to the note amount.');
-      const billId = intOr(x.billId) || null;
+      let billId = intOr(x.billId) || null;
+      // or the bill no. typed (the vendor's invoice no.), among this vendor's bills
+      if (!billId && str(x.billNo, 80)) {
+        const k = B.invKey(x.billNo), mine = (await B.all(book)).filter((b) => b.vendor === B.norm(party) && (B.invKey(b.billNo) === k));
+        if (!mine.length) throw fail(400, `No bill ${x.billNo} of ${party} in Bills & vendors. Check the bill no., or leave it empty.`);
+        billId = mine[0].id;
+      }
       const bill = billId ? await db.one('select * from acc_vendor_bills where id = $1 and book = $2', [billId, book]) : null;
       if (billId && !bill) throw fail(404, 'That bill is not there.');
       const row = await db.one(`insert into acc_vendor_notes (book, kind, note_no, note_date, party, taxable, cgst, sgst, igst, amount, reason, bill_id, created_by) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
         [book, kind, str(x.no, 60) || null, x.date, party, v.taxable, v.cgst, v.sgst, v.igst, v.amount, str(x.reason, 500) || null, billId, u.id]);
       if (bill && kind === 'Debit Note') await B.addLink(db, { book, billId: bill.id, noteRef: 'VN' + row.id, amount: v.amount, how: 'linked by hand', user: u });
       await log('vendor-note', row.id, null, { kind, party, amount: v.amount, bill: bill ? bill.inv_no || bill.vch_no : null });
-      return res.json({ ok: true, id: row.id, ref: 'VN' + row.id });
+      return res.json({ ok: true, id: row.id, ref: 'VN' + row.id, bill: bill ? bill.inv_no || bill.vch_no : null });
     }
     if (a === 'note-remove') {
       const m = await db.one('select * from acc_vendor_notes where id = $1 and book = $2 and not removed', [intOr(d.id), book]); if (!m) throw fail(404, 'That note is not there.');
