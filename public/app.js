@@ -2043,8 +2043,9 @@
       body() { return pages.length ? { proof: pages, proofName: name, proofRead: read } : {}; },
     };
   }
-  function receiptForm(booking, after, choices) {
+  function receiptForm(booking, after, choices, line) {
     const dl = dialog(`<h2>Enter a receipt</h2>
+      ${line ? `<div class="panel" style="margin:6px 0 10px;padding:8px 12px;border-left:4px solid #117A65"><b>In the bank:</b> ${inr(line.amount, 2)} on ${fmtD(String(line.txn_date).slice(0, 10))} · ${esc(line.bank || '')}<br><span class="small muted">${esc(line.description || '')}</span></div>` : `<p class="small muted" style="margin:0 0 8px">Online payment? It is entered from <b>Money in the bank: whose is it?</b> once the statement shows it. Here: cheques, TDS and other receipts.</p>`}
       ${booking ? `<p class="muted">${esc(booking.label)}</p>` : `<label>Booking</label><input name="pick" list="bk-list" required placeholder="Type the unit number"><datalist id="bk-list">${choices.map((c) => `<option value="${esc(c.label)}">`).join('')}</datalist>`}
       <label>Payment proof <span class="small muted">screenshot of the transfer, photo of the cheque or DD, cash receipt or TDS challan</span></label>
       <input type="file" id="pfFile" accept="image/*,application/pdf"><p class="small" id="pfMsg" style="margin:4px 0 8px"></p>
@@ -2059,6 +2060,7 @@
     async (x) => {
       let bookingId = booking && booking.id;
       if (!bookingId) { const c = choices.find((c) => c.label === x.pick); if (!c) throw new Error('Choose the booking from the list.'); bookingId = c.id; }
+      if (jodi && line) throw new Error('A jodi flat payment from the bank list is not set up yet: enter it the earlier way with Enter a receipt, and tell Rafi Sir.');
       if (jodi) {
         // jodi flats: one payment, one receipt for the buyer; the ERP divides it between the two flats by itself
         pf.need();
@@ -2067,17 +2069,22 @@
         after(); receiptDocDialog(out.id); return;
       }
       const splits = Object.fromEntries(Object.keys(HEAD).map((h) => [h, x['s_' + h]]));
-      const body = { action: 'create', bookingId, receivedOn: x.receivedOn, amount: x.amount, mode: x.mode, bank: x.bank, instrumentNo: x.instrumentNo, accountNo: x.accountNo, note: x.note, splits, ...pf.body() };
+      const body = { action: 'create', bankLineId: line ? line.id : undefined, bookingId, receivedOn: x.receivedOn, amount: x.amount, mode: x.mode, bank: x.bank, instrumentNo: x.instrumentNo, accountNo: x.accountNo, note: x.note, splits, ...pf.body() };
       pf.need();
       let made;
       try { made = await api('/api/receipts', body); }
       catch (e) { if (!(e.data && e.data.duplicate) || e.data.blocked || !confirm(e.message + '\n\nSave it anyway?')) throw e; made = await api('/api/receipts', { ...body, allowDuplicate: true }); }
-      toast('Receipt saved. It counts once Head Accounts approves it (or the bank statement matches the cheque).');
+      toast(made.approved ? 'Saved and approved: the payment is in the bank. The buyer gets the receipt.' : 'Receipt saved. It counts once Head Accounts approves it (or the bank statement matches the cheque).');
       after();
       receiptDocDialog(made.id);
     });
     dl.classList.add('wide');
     const f = $('form', dl);
+    // from a bank line: date, amount, mode and UTR are the bank's
+    if (line) {
+      f.receivedOn.value = String(line.txn_date).slice(0, 10); f.amount.value = toNum(line.amount); f.mode.value = 'bank'; f.instrumentNo.value = line.reference || '';
+      [f.receivedOn, f.amount].forEach((i) => (i.readOnly = true)); f.mode.disabled = true;
+    }
     const pf = proofPicker(dl, f);
     const sum = () => { const tot = Object.keys(HEAD).reduce((a, h) => a + toNum(f['s_' + h].value), 0); const amt = toNum(f.amount.value); $('#sumline', dl).textContent = `Parts: ${inr(tot, 2)} of ${inr(amt, 2)}${Math.abs(tot - amt) < 0.005 && amt ? ' ✓' : ''}`; };
     f.addEventListener('input', sum);
@@ -2124,9 +2131,11 @@
     if (!proj) return noProject();
     if (/[?&]t=cheques/.test(location.hash)) { store.set('erp_rtab', 'cheques'); history.replaceState(null, '', '#/receipts'); }
     const tab = store.get('erp_rtab') || 'pending';
-    const d = await api(`/api/receipts?project=${proj}${tab === 'all' || tab === 'cheques' ? '' : '&status=' + tab}`);
+    // online payments are entered from the bank statement (25 Dec 2026): the credits nobody has entered yet
+    const BL = tab === 'inbank' || can('receipt.enter') ? await api(`/api/receipts?project=${proj}&bankLines=1`).catch(() => ({ rows: [] })) : { rows: [] };
+    const d = tab === 'inbank' ? { rows: [] } : await api(`/api/receipts?project=${proj}${tab === 'all' || tab === 'cheques' ? '' : '&status=' + tab}`);
     if (tab === 'cheques') d.rows = d.rows.filter((r) => r.mode === 'cheque' && !r.bank_status && ['pending', 'approved'].includes(r.status));
-    const labels = { pending: 'Waiting for approval', cheques: 'Cheques not in the bank yet', approved: 'Approved', bounced: 'Bounced', all: 'All' };
+    const labels = { inbank: `Money in the bank: whose is it?${BL.rows.length ? ' (' + BL.rows.length + ')' : ''}`, pending: 'Waiting for approval', cheques: 'Cheques not in the bank yet', approved: 'Approved', bounced: 'Bounced', all: 'All' };
     const canDep = anyOf('accounts.enter', 'receipt.approve');
     const depCol = tab === 'cheques' && canDep;
     // the same cheque / UTR for the same amount on the same flat entered more than once: shown so the extra one can be rejected
@@ -2139,7 +2148,11 @@
       ${tab === 'cheques' && canDep ? `<div class="panel depbar"><b>Deposit</b> <span class="small muted">Tick the cheques going to the bank together, choose the account, then click Deposited.</span>
         <div class="row4" style="margin-top:8px"><div><label>Bank account</label><select id="depBank"><option value="">Choose…</option></select></div><div><label>Deposited on</label><input type="date" id="depOn" max="${todayIso()}" value="${todayIso()}"></div>
         <div style="align-self:end"><label class="check"><input type="checkbox" id="depAll"> Tick all</label></div><div style="align-self:end"><button id="depGo" disabled>Deposited (0)</button></div></div></div>` : ''}
-      <div class="panel table-wrap"><input class="search" id="q" placeholder="Search unit, buyer or UTR"><table><tr>${depCol ? '<th class="tick"></th>' : ''}<th>Date</th><th>Unit</th><th>Buyer</th><th>Bank / instrument</th><th class="num">Amount</th><th>Split</th><th>Cheque</th><th>Status</th><th>Entered by</th><th></th></tr>
+      ${tab === 'inbank' ? `<div class="panel table-wrap"><p class="small muted" style="margin-top:0">Online payments that are on the bank statement and not entered yet. Find whose payment it is, click <b>Enter for a flat</b>, attach the buyer's proof and save. It is approved at once, because the bank already shows it.</p>
+        <table><tr><th>Date</th><th>Bank</th><th>Details on the statement</th><th class="num">Amount</th><th>Accounts' tag</th><th></th></tr>
+        ${BL.rows.map((l) => `<tr><td>${fmtD(String(l.txn_date).slice(0, 10))}</td><td class="small">${esc(l.bank || '')}</td><td class="small">${esc(l.description || '')}${l.reference ? '<br><span class="muted">' + esc(l.reference) + '</span>' : ''}</td><td class="num">${inr(l.amount, 2)}</td>
+          <td class="small">${esc([l.unit_no, l.payer_name].filter(Boolean).join(' · '))}</td><td>${can('receipt.enter') ? `<button class="small" data-bline="${l.id}">Enter for a flat</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing waiting: every payment on the statement is entered.</td></tr>'}</table></div>` : ''}
+      <div class="panel table-wrap" ${tab === 'inbank' ? 'hidden' : ''}><input class="search" id="q" placeholder="Search unit, buyer or UTR"><table><tr>${depCol ? '<th class="tick"></th>' : ''}<th>Date</th><th>Unit</th><th>Buyer</th><th>Bank / instrument</th><th class="num">Amount</th><th>Split</th><th>Cheque</th><th>Status</th><th>Entered by</th><th></th></tr>
       ${d.rows.map((r) => `<tr data-s="${esc(((r.unit_no || '') + ' ' + (r.buyers || '') + ' ' + (r.instrument_no || '')).toLowerCase())}">${depCol ? `<td class="tick">${!r.deposited_on ? `<input type="checkbox" class="depck" value="${r.id}" data-amt="${toNum(r.amount)}" aria-label="Deposited">` : ''}</td>` : ''}<td>${fmtD(r.received_on)}</td><td><a href="#/booking/${r.booking_id}">${esc(r.unit_no || '')}</a></td><td>${esc(r.buyers || '')}</td>
         <td>${esc([r.bank, r.instrument_no].filter(Boolean).join(' · ') || r.mode)}</td><td class="num">${inr(r.amount, 2)}</td><td class="small">${Object.entries(r.splits).map(([h, v]) => `${HEAD[h] || h} ${inr(v)}`).join(' · ')}</td>
         <td>${chequeCell(r)}</td><td>${rStatus(r)}${isTwin(r) ? ' <span class="pill bad" title="The same cheque / UTR for the same amount is entered more than once on this flat. Reject the extra one.">entered twice</span>' : ''}</td><td>${esc(r.created_by_name || 'Import / sample')}</td>
@@ -2192,11 +2205,13 @@
         <label>Reason</label><input name="reason" required maxlength="300" placeholder="e.g. ₹23,810 of it was GST">`,
       async (y) => { const splits = {}; for (const h of Object.keys(HEAD)) if (y['s_' + h]) splits[h] = y['s_' + h]; const o = await api('/api/receipts', { action: 'resplit', id: r.id, splits, reason: y.reason }); toast(o.pendingApproval ? 'Sent to Rafi Sir and Sameer for approval; the split changes once approved.' : 'Split corrected.'); receipts(); });
     }));
-    if ($('#new')) $('#new').onclick = async () => {
+    const pickFlat = async (line) => {
       const b = await api(`/api/bookings?project=${proj}`);
       const choices = b.rows.filter((r) => r.status === 'active').map((r) => ({ id: r.id, label: `${r.unit_no} · ${r.buyers || ''}` }));
-      receiptForm(null, receipts, choices);
+      receiptForm(null, receipts, choices, line);
     };
+    if ($('#new')) $('#new').onclick = () => pickFlat(null);
+    document.querySelectorAll('[data-bline]').forEach((x) => (x.onclick = () => pickFlat(BL.rows.find((l) => l.id === +x.dataset.bline))));
   }
 
   // ---------- stages & demands ----------

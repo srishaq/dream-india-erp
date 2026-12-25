@@ -89,6 +89,8 @@ module.exports = route({
         where r.mode = 'cheque' and not r.opening and not b.sample and r.status in ('pending', 'approved') and r.bank_status is null and r.deposited_on is null and r.project_id = any($1)`, [u.projects]);
       return res.json(c);
     }
+    // the credits on the bank statement nobody has entered yet (lib/bank-first.js)
+    if (req.query.bankLines) return res.json({ rows: await require('../lib/bank-first').lines(), from: require('../lib/bank-first').FROM });
     if (req.query.joint) { const bk = await bookingFor(u, intOr(req.query.joint)); return res.json({ joint: await require('../lib/joint-flats').ofBooking(bk.id) }); }
     // the payment proof's page, as a picture (receipts the user's projects hold)
     if (req.query.proof) {
@@ -139,10 +141,21 @@ module.exports = route({
       if (!['active', 'pending'].includes(bk.status)) throw fail(409, 'This booking is not active.');
       const amount = toPaise(b.amount);
       if (!(amount > 0)) throw fail(400, 'Enter the amount received.');
+      // an online payment is entered from its line on the bank statement (lib/bank-first.js, 25 Dec 2026): date, amount
+      // and UTR come from the bank, and the receipt is approved once saved
+      const BF = require('../lib/bank-first');
+      const bankLine = b.bankLineId ? await BF.line(intOr(b.bankLineId)) : null;
+      if (b.bankLineId && !bankLine) throw fail(409, 'That bank payment has just been entered by someone else, or is no longer waiting. Refresh the page.');
+      if (bankLine) {
+        if (Math.abs(Number(bankLine.amount) - rupees(amount)) > 0.005) throw fail(400, `The bank shows ₹${Number(bankLine.amount).toLocaleString('en-IN')}. Enter that amount.`);
+        b.receivedOn = String(bankLine.txn_date instanceof Date ? bankLine.txn_date.toISOString() : bankLine.txn_date).slice(0, 10); b.mode = 'bank';
+        if (!str(b.instrumentNo, 60)) b.instrumentNo = bankLine.reference || null;
+      }
       const on = /^\d{4}-\d{2}-\d{2}$/.test(b.receivedOn || '') ? b.receivedOn : null;
       // a post-dated cheque is entered the day the buyer hands it over, with the cheque's date (Rafi Sir with CRM, 25 Dec
       // 2026): it waits as a PDC, cannot be marked deposited before its date, and counts only once the bank shows it
       if (!on || on > (b.mode === 'cheque' ? pdcLimit() : today())) throw fail(400, b.mode === 'cheque' ? 'Enter the date received, or the cheque\'s date for a post-dated cheque (up to a year ahead).' : 'Enter the date received (not in the future). A post-dated cheque is entered as a cheque, with its date.');
+      if ((b.mode || 'bank') === 'bank' && !bankLine && on >= BF.FROM) throw fail(400, 'An online payment is entered once it is in the bank: after the statement is read it shows under "Money in the bank: whose is it?" on Receipts. Pick it there, attach the proof and save.');
       const splits = {};
       let sum = 0;
       for (const h of HEADS) {
@@ -192,6 +205,14 @@ module.exports = route({
         await audit.record(t.q, { user: u, action: 'create', entity: 'receipt', entityId: row.id, projectId: bk.project_id, after: { unit: bk.unit_no, receivedOn: on, amount: rupees(amount), mode, instrument, splits: Object.fromEntries(Object.entries(splits).map(([h, p]) => [h, rupees(p)])) } });
         return row.id;
       });
+      if (bankLine) {
+        await db.q("update receipts set bank_acc_id = $2, bank_ref = $3, bank_on = $4, bank_match = 'picked from the statement', bank_status = 'cleared', status = 'approved', approved_by = null, approved_at = now(), approved_note = 'In the bank: picked from the statement' where id = $1",
+          [id, bankLine.id, bankLine.ref_id, bankLine.txn_date]);
+        await audit.record(db.q, { user: u, action: 'approve', entity: 'receipt', entityId: id, projectId: bk.project_id, after: { status: 'approved', by: 'bank statement', line: bankLine.ref_id } });
+        const mail = await require('../lib/receipt-mail').autoSend(id, 'final', u);
+        const whatsapp = await receiptWhatsapp(id, u).catch((e) => ({ error: e.message }));
+        return res.json({ ok: true, id, mail, whatsapp, approved: true });
+      }
       // a cheque: Accounts is told straight away, in Dream Chat (with the chime) and on the top bar count
       if (mode === 'cheque') await require('../lib/team').system('accounts', `Cheque to deposit: ${bk.unit_no}, ₹${Math.round(rupees(amount)).toLocaleString('en-IN')}${instrument ? ', cheque ' + instrument : ''}${b.bank ? ' (' + str(b.bank, 80) + ')' : ''}, received ${on}, entered by ${u.name}. Mark it Received when you have it, and Deposited when it goes to the bank.`, { bookingId: bk.id, receiptId: id, needsAction: true });
       // the buyer gets the provisional receipt ("subject to clearance") straight away

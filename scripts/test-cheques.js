@@ -123,6 +123,22 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const dep = await admin('/api/receipts', { action: 'deposited', ids: [f.id], on: day(0) });
     assert.equal(dep.count, 0, 'not deposited before its date');
   });
+  await step('online payments are entered from the bank statement: the credit waits as "whose is it?", CRM picks the flat, it is approved at once (25 Dec 2026)', async () => {
+    const b = bks[4] || bks[0];
+    assert.equal((await admin('/api/receipts', { action: 'create', bookingId: b.id, receivedOn: day(0), amount: 50000, mode: 'bank', instrumentNo: 'UTRNEW1', splits: { av: 50000 } })).status, 400, 'not from the screenshot any more');
+    const l = await db.one(`insert into acc_receipts (book, ref_id, txn_date, bank, description, reference, amount, on_statement, source)
+      values ('signature', 'BF1', $1, 'PRIME HDFC', 'NEFT CR TEST BUYER', 'UTRBF0001', 76543, 'Yes', 'Bank statement auto (test)') returning id`, [day(0)]);
+    await db.q(`insert into acc_receipts (book, ref_id, txn_date, bank, description, amount, on_statement, source) values ('signature', 'BF2', $1, 'PRIME HDFC', 'SWEEP IN FROM FD', 900000, 'Yes', 'test')`, [day(0)]);
+    let L = (await admin(`/api/receipts?project=${sig.id}&bankLines=1`)).rows;
+    assert.ok(L.some((x) => x.id === l.id), 'the credit is listed'); assert.ok(!L.some((x) => x.ref_id === 'BF2'), 'a sweep is not');
+    assert.equal((await admin('/api/receipts', { action: 'create', bankLineId: l.id, bookingId: b.id, amount: 70000, splits: { av: 70000 } })).status, 400, 'the bank amount');
+    const c = await admin('/api/receipts', { action: 'create', bankLineId: l.id, bookingId: b.id, amount: 76543, splits: { av: 76543 } });
+    assert.equal(c.ok, true, c.error); assert.equal(c.approved, true);
+    const row = await db.one('select status, bank_acc_id, instrument_no, received_on::text as d from receipts where id = $1', [c.id]);
+    assert.equal(row.status, 'approved'); assert.equal(row.bank_acc_id, l.id); assert.equal(row.instrument_no, 'UTRBF0001'); assert.equal(row.d, day(0));
+    L = (await admin(`/api/receipts?project=${sig.id}&bankLines=1`)).rows; assert.ok(!L.some((x) => x.id === l.id), 'no longer waiting');
+    assert.equal((await admin('/api/receipts', { action: 'create', bankLineId: l.id, bookingId: b.id, amount: 76543, splits: { av: 76543 } })).status, 409, 'not twice');
+  });
   console.log(`\n${n} checks passed`);
   server.close(); await db.end?.(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
