@@ -89,9 +89,9 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     const nt = v.allNotes.find((x) => x.ref === r.ref); assert.ok(nt); assert.equal(nt.left, 0); assert.equal(nt.against.length, 1);
     assert.equal(v.bills.find((b) => b.id === bill.id).outstanding, Math.round((out0 - 1180) * 100) / 100);
     assert.ok(v.statement.some((x) => x.what === 'Debit Note' && x.debit === 1180));
-    const t = await admin('/api/accounts', { action: 'tally-bills' }); assert.ok(t.ready.some((x) => x.ref === r.ref && x.kind === 'Debit Note'));
-    const f = await admin('/api/accounts', { action: 'tally-bills-file' }); assert.match(f.xml, new RegExp('REMOTEID="DIERP-' + r.ref + '" VCHTYPE="Debit Note"'));
-    assert.equal((await admin('/api/bills', { action: 'note-remove', id: r.id, reason: 'test' })).status, 400, 'in a Tally file: not removed here');
+    const t = await admin('/api/accounts', { action: 'tally-bills' }); assert.ok(!t.ready.some((x) => x.ref === r.ref), 'stays in the ERP, not sent to Tally');
+    assert.equal((await admin('/api/bills', { action: 'note-remove', id: r.id, reason: 'test' })).ok, true);
+    assert.ok(!(await admin('/api/bills?vendor=' + encodeURIComponent(key))).allNotes.some((x) => x.ref === r.ref));
   });
 
   await step('the accounts team sees it; only those who enter accounts change it; Aspire\'s books are apart', async () => {

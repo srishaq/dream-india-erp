@@ -4574,7 +4574,7 @@
         ${d.onAccount.map((p) => `<tr><td>${esc(p.ref)}</td><td>${fmtD(p.date)}</td><td>${esc(p.head || '')}</td><td>${esc(p.billNo)}</td><td class="num">${inr(p.amount)}</td><td class="num"><b>${inr(p.left)}</b></td></tr>`).join('')}</table></div>` : ''}
       <h3>Debit / credit notes <span class="small muted">(from Tally, and entered here)</span></h3>
       ${d.allNotes.length ? `<div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Note no.</th><th>Reason / narration</th><th class="num">Amount</th><th>Set against</th><th class="num">Not adjusted</th><th></th></tr>${d.allNotes.map((n) => `<tr><td>${esc(n.type)}<br><span class="small muted">${esc(n.ref)}${n.manual ? ' · ' + esc(n.tally) : ''}</span></td><td>${fmtD(n.date)}</td><td>${esc(n.no || '')}</td><td class="small">${esc((n.narration || '').slice(0, 120))}</td><td class="num">${inr(n.amount, 2)}</td>
-        <td class="small">${n.against.length ? n.against.map((a) => `bill ${esc(a.bill)} ${inr(a.amount)}`).join('<br>') : '<span class="muted">not against a bill</span>'}</td><td class="num"><b>${inr(n.left, 2)}</b></td><td>${ed && n.manual && n.tally === 'not in Tally yet' ? `<button class="ghost small" data-nrm="${n.id}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="small muted">No debit or credit notes for this vendor yet.</p>'}
+        <td class="small">${n.against.length ? n.against.map((a) => `bill ${esc(a.bill)} ${inr(a.amount)}`).join('<br>') : '<span class="muted">not against a bill</span>'}</td><td class="num"><b>${inr(n.left, 2)}</b></td><td>${ed && n.manual ? `<button class="ghost small" data-nrm="${n.id}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="small muted">No debit or credit notes for this vendor yet.</p>'}
       ${ed ? '<div class="actions"><button class="ghost" data-addnote>+ Add a debit / credit note</button><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>' : '<div class="actions"><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>'}
       ${ed ? '<div class="actions"><button class="ghost" data-add>+ Add a bill for this vendor</button></div>' : ''}`;
     document.body.appendChild(dl); dl.showModal();
@@ -4591,7 +4591,7 @@
           <div class="row4"><div><label>Amount before GST</label><input name="taxable" inputmode="decimal"></div><div><label>CGST</label><input name="cgst" inputmode="decimal"></div><div><label>SGST</label><input name="sgst" inputmode="decimal"></div><div><label>IGST</label><input name="igst" inputmode="decimal"></div></div>
           <label>Total of the note (₹)</label><input name="amount" inputmode="decimal" required>
           <label>Reason</label><input name="reason" maxlength="500" placeholder="e.g. short supply, rate difference, rejected material">
-          <p class="small muted">It shows in this vendor's ledger at once and goes to Tally with the next Bills for Tally file.</p>`,
+          <p class="small muted">It shows in this vendor's ledger at once. It stays in the ERP: it is not sent to Tally.</p>`,
           async (x) => { await api('/api/bills', { action: 'note-save', data: { ...x, party: v.name } }); toast('Note saved.'); dl.close(); dl.remove(); vendorLedger(key); });
         return;
       }

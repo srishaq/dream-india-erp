@@ -89,8 +89,8 @@ module.exports = route({
       return res.json({ ok: true, id: r.id });
     }
 
-    // a debit / credit note received from a vendor, entered here (25 Dec 2026): in the vendor's ledger, against a bill
-    // if one is chosen, and in the next "Bills for Tally" file as a Debit Note / Credit Note voucher
+    // a debit / credit note received from a vendor, entered here (25 Dec 2026): in the vendor's ledger and against a bill
+    // if one is chosen; it stays in the ERP (not sent to Tally)
     if (a === 'note-save') {
       const x = d.data || {};
       const kind = x.kind === 'Credit Note' ? 'Credit Note' : 'Debit Note';
@@ -112,7 +112,6 @@ module.exports = route({
     }
     if (a === 'note-remove') {
       const m = await db.one('select * from acc_vendor_notes where id = $1 and book = $2 and not removed', [intOr(d.id), book]); if (!m) throw fail(404, 'That note is not there.');
-      if (m.tally_pulled_at || m.tally_at) throw fail(400, 'This note is already in a Tally file: cancel it in Tally, then remove it here.');
       const reason = str(d.reason, 300); if (!reason) throw fail(400, 'Why is the note removed?');
       await db.q("delete from acc_bill_links where book = $1 and kind = 'note' and note_ref = $2", [book, 'VN' + m.id]);
       await db.q('update acc_vendor_notes set removed = true where id = $1', [m.id]);
