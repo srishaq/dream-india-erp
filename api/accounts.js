@@ -352,8 +352,8 @@ module.exports = route({
       const KEY = 'tally-bills-last:' + book;
       if (b.action === 'tally-bills') {
         await BT.fromPdc(book).catch(() => null);
-        const p = await BT.pending(book, { file: true }), last = await db.one('select value from settings where key = $1', [KEY]);
-        const row = (x) => ({ id: x.id, ref: x.ref_id, party: x.party, billNo: x.inv_no || '', date: String(x.inv_date || x.bill_date || '').slice(0, 10), total: Number(x.total) || 0, hold: x.hold, suspense: !!x.viaSuspense, newVendor: !!x.newParty });
+        const p = [...(await BT.pending(book, { file: true })), ...(await BT.notesPending(book))], last = await db.one('select value from settings where key = $1', [KEY]);
+        const row = (x) => ({ id: x.id, ref: x.ref_id, kind: x.note ? x.vtype : 'Bill', party: x.party, billNo: x.inv_no || '', date: String(x.inv_date || x.bill_date || '').slice(0, 10), total: Number(x.total) || 0, hold: x.hold, suspense: !!x.viaSuspense, newVendor: !!x.newParty });
         const rd = p.filter((x) => !x.hold);
         return res.json({ ready: rd.map(row), waiting: p.filter((x) => x.hold).map(row), suspense: rd.filter((x) => x.viaSuspense).length, newVendors: [...new Set(rd.map((x) => x.newParty).filter(Boolean))], last: last ? { at: last.value.at, by: last.value.by, n: (last.value.ids || []).length } : null });
       }
@@ -364,11 +364,13 @@ module.exports = route({
         const L = await BT.known(book), rows = await db.q('select * from acc_vendor_bills where id = any($1::int[]) order by coalesce(inv_date, bill_date), id', [ids]);
         const vendorExp = await BT.vendorExpenses(book);
         list = rows.map((x) => ({ ...x, ref_id: 'PB' + x.id, ...BT.plan(x, L, { file: true, vendorExp }) })).filter((x) => !x.hold);
+        if ((last.value.notes || []).length) list = list.concat(await BT.notesPending(book, last.value.notes));
       } else {
-        list = (await BT.pending(book, { file: true })).filter((x) => !x.hold);
+        const bills = (await BT.pending(book, { file: true })).filter((x) => !x.hold), notes = await BT.notesPending(book);
+        list = [...bills, ...notes];
         if (!list.length) throw fail(400, 'No bill is ready for Tally.');
-        await BT.markPulled(list);
-        await db.q("insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [KEY, JSON.stringify({ at: new Date().toISOString(), by: u.name, ids: list.map((x) => x.id) })]);
+        await BT.markPulled(bills); await BT.markNotesPulled(notes);
+        await db.q("insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [KEY, JSON.stringify({ at: new Date().toISOString(), by: u.name, ids: bills.map((x) => x.id), notes: notes.map((x) => x.id) })]);
         await audit.record(db.q, { user: u, action: 'tally-bills-file', entity: 'acc_vendor_bills', entityId: book, after: { bills: list.map((x) => x.ref_id) } });
       }
       return res.json({ ok: true, n: list.length, name: `ERP bills for Tally ${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}.xml`, xml: BT.importXml(list, (await TF.settings()).company) });

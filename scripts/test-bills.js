@@ -78,6 +78,22 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.ok(v.onAccount.some((p) => p.ref === 'PO90003'));
   });
 
+  await step('a debit note entered in the ERP: in the vendor ledger, against its bill, in the statement and the Tally file (25 Dec 2026)', async () => {
+    const key = (await admin('/api/bills?list=1')).vendors.find((x) => x.name.startsWith('Skyway')).key;
+    const v0 = await admin('/api/bills?vendor=' + encodeURIComponent(key));
+    const bill = v0.bills.find((b) => b.outstanding > 1);
+    const out0 = bill.outstanding;
+    const r = await admin('/api/bills', { action: 'note-save', data: { kind: 'Debit Note', party: v0.vendor.name, date: '2026-12-20', no: 'DN-SKY-1', taxable: 1000, cgst: 90, sgst: 90, amount: 1180, reason: 'short supply', billId: bill.id } });
+    assert.equal(r.ok, true, r.error);
+    const v = await admin('/api/bills?vendor=' + encodeURIComponent(key));
+    const nt = v.allNotes.find((x) => x.ref === r.ref); assert.ok(nt); assert.equal(nt.left, 0); assert.equal(nt.against.length, 1);
+    assert.equal(v.bills.find((b) => b.id === bill.id).outstanding, Math.round((out0 - 1180) * 100) / 100);
+    assert.ok(v.statement.some((x) => x.what === 'Debit Note' && x.debit === 1180));
+    const t = await admin('/api/accounts', { action: 'tally-bills' }); assert.ok(t.ready.some((x) => x.ref === r.ref && x.kind === 'Debit Note'));
+    const f = await admin('/api/accounts', { action: 'tally-bills-file' }); assert.match(f.xml, new RegExp('REMOTEID="DIERP-' + r.ref + '" VCHTYPE="Debit Note"'));
+    assert.equal((await admin('/api/bills', { action: 'note-remove', id: r.id, reason: 'test' })).status, 400, 'in a Tally file: not removed here');
+  });
+
   await step('the accounts team sees it; only those who enter accounts change it; Aspire\'s books are apart', async () => {
     const acct = await mk('mrunali', 'accounts'), crm = await mk('crm1', 'crm');
     assert.equal((await acct('/api/bills?list=1')).bills.length, 2);

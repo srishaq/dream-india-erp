@@ -89,6 +89,36 @@ module.exports = route({
       return res.json({ ok: true, id: r.id });
     }
 
+    // a debit / credit note received from a vendor, entered here (25 Dec 2026): in the vendor's ledger, against a bill
+    // if one is chosen, and in the next "Bills for Tally" file as a Debit Note / Credit Note voucher
+    if (a === 'note-save') {
+      const x = d.data || {};
+      const kind = x.kind === 'Credit Note' ? 'Credit Note' : 'Debit Note';
+      const party = str(x.party, 200); if (!party) throw fail(400, 'Which vendor is the note from?');
+      if (!DATE.test(String(x.date || ''))) throw fail(400, 'Enter the date of the note.');
+      const v = {}; for (const k of ['taxable', 'cgst', 'sgst', 'igst', 'amount']) { const val = num(x[k]); if (Number.isNaN(val)) throw fail(400, `${k.toUpperCase()} is not a number.`); v[k] = val; }
+      if (v.amount == null) v.amount = Math.round(((v.taxable || 0) + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0)) * 100) / 100;
+      if (!(v.amount > 0)) throw fail(400, 'Enter the amount of the note.');
+      if (v.taxable == null) v.taxable = Math.round((v.amount - (v.cgst || 0) - (v.sgst || 0) - (v.igst || 0)) * 100) / 100;
+      if (Math.abs(v.taxable + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0) - v.amount) > 1) throw fail(400, 'Amount before GST + GST must add up to the note amount.');
+      const billId = intOr(x.billId) || null;
+      const bill = billId ? await db.one('select * from acc_vendor_bills where id = $1 and book = $2', [billId, book]) : null;
+      if (billId && !bill) throw fail(404, 'That bill is not there.');
+      const row = await db.one(`insert into acc_vendor_notes (book, kind, note_no, note_date, party, taxable, cgst, sgst, igst, amount, reason, bill_id, created_by) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
+        [book, kind, str(x.no, 60) || null, x.date, party, v.taxable, v.cgst, v.sgst, v.igst, v.amount, str(x.reason, 500) || null, billId, u.id]);
+      if (bill && kind === 'Debit Note') await B.addLink(db, { book, billId: bill.id, noteRef: 'VN' + row.id, amount: v.amount, how: 'linked by hand', user: u });
+      await log('vendor-note', row.id, null, { kind, party, amount: v.amount, bill: bill ? bill.inv_no || bill.vch_no : null });
+      return res.json({ ok: true, id: row.id, ref: 'VN' + row.id });
+    }
+    if (a === 'note-remove') {
+      const m = await db.one('select * from acc_vendor_notes where id = $1 and book = $2 and not removed', [intOr(d.id), book]); if (!m) throw fail(404, 'That note is not there.');
+      if (m.tally_pulled_at || m.tally_at) throw fail(400, 'This note is already in a Tally file: cancel it in Tally, then remove it here.');
+      const reason = str(d.reason, 300); if (!reason) throw fail(400, 'Why is the note removed?');
+      await db.q("delete from acc_bill_links where book = $1 and kind = 'note' and note_ref = $2", [book, 'VN' + m.id]);
+      await db.q('update acc_vendor_notes set removed = true where id = $1', [m.id]);
+      await log('vendor-note-remove', m.id, m, null, reason);
+      return res.json({ ok: true });
+    }
     if (a === 'link') {
       const bill = await db.one('select * from acc_vendor_bills where id = $1 and book = $2', [intOr(d.billId), book]); if (!bill) throw fail(404, 'That bill is not there.');
       const b = (await B.all(book)).find((x) => x.id === bill.id);

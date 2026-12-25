@@ -4566,19 +4566,47 @@
     const v = d.vendor, ed = d.can.edit;
     const dl = document.createElement('dialog'); dl.className = 'wide'; dl.style.width = 'min(1100px, calc(100vw - 32px))';
     dl.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><h2 style="margin:0">${esc(v.name)} · vendor ledger</h2><button class="ghost" data-x>Close</button></div>
-      <div class="kpis">${kpi(String(v.bills), 'bills')}${kpi(inr(v.billed), 'billed')}${kpi(inr(v.tds), 'TDS')}${kpi(inr(v.paid), 'paid against bills')}${kpi(inr(v.notes), 'notes')}${kpi(inr(v.outstanding), 'outstanding on bills', v.outstanding > 1 ? 'warn' : '')}${kpi(inr(v.onAccount), 'paid, not against a bill')}</div>
+      <div class="kpis">${kpi(String(v.bills), 'bills')}${kpi(inr(v.billed), 'billed')}${kpi(inr(v.tds), 'TDS')}${kpi(inr(v.paid), 'paid against bills')}${kpi(inr(v.notes), 'notes against bills')}${kpi(inr(d.allNotes.filter((n) => /^debit/i.test(n.type)).reduce((a, n) => a + n.amount, 0)), 'debit notes received')}${kpi(inr(v.outstanding), 'outstanding on bills', v.outstanding > 1 ? 'warn' : '')}${kpi(inr(v.onAccount), 'paid, not against a bill')}</div>
       <div class="table-wrap"><table><tr><th>Bill date</th><th>Bill no.</th><th class="num">Total</th><th class="num">TDS</th><th>Payments and notes against it</th><th class="num">Outstanding</th></tr>
       ${d.bills.map((b) => `<tr class="click" data-bill="${b.id}"><td>${fmtD(b.billDate)}</td><td>${esc(b.billNo)}</td><td class="num">${inr(b.total)}</td><td class="num">${inr(b.tds)}</td>
         <td>${b.links.length ? b.links.map((l) => `${l.kind === 'payment' ? esc(l.ref) : esc(l.type) + ' ' + esc(l.ref)} ${fmtD(l.date)} <b>${inr(l.amount)}</b>`).join('<br>') : '<span class="muted">nothing yet</span>'}</td><td class="num"><b>${inr(b.outstanding)}</b></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No bills for this vendor yet.</td></tr>'}</table></div>
       ${d.onAccount.length ? `<h3>Payments not against a bill</h3><div class="table-wrap"><table><tr><th>Payment</th><th>Date</th><th>Head</th><th>Bill no.</th><th class="num">Amount</th><th class="num">Not against a bill</th></tr>
         ${d.onAccount.map((p) => `<tr><td>${esc(p.ref)}</td><td>${fmtD(p.date)}</td><td>${esc(p.head || '')}</td><td>${esc(p.billNo)}</td><td class="num">${inr(p.amount)}</td><td class="num"><b>${inr(p.left)}</b></td></tr>`).join('')}</table></div>` : ''}
-      ${d.freeNotes.length ? `<h3>Debit / credit notes not adjusted</h3><div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Narration</th><th class="num">Not adjusted</th></tr>${d.freeNotes.map((n) => `<tr><td>${esc(n.type)} ${esc(n.ref)}</td><td>${fmtD(n.date)}</td><td>${esc((n.narration || '').slice(0, 90))}</td><td class="num">${inr(n.left)}</td></tr>`).join('')}</table></div>` : ''}
+      <h3>Debit / credit notes <span class="small muted">(from Tally, and entered here)</span></h3>
+      ${d.allNotes.length ? `<div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Note no.</th><th>Reason / narration</th><th class="num">Amount</th><th>Set against</th><th class="num">Not adjusted</th><th></th></tr>${d.allNotes.map((n) => `<tr><td>${esc(n.type)}<br><span class="small muted">${esc(n.ref)}${n.manual ? ' · ' + esc(n.tally) : ''}</span></td><td>${fmtD(n.date)}</td><td>${esc(n.no || '')}</td><td class="small">${esc((n.narration || '').slice(0, 120))}</td><td class="num">${inr(n.amount, 2)}</td>
+        <td class="small">${n.against.length ? n.against.map((a) => `bill ${esc(a.bill)} ${inr(a.amount)}`).join('<br>') : '<span class="muted">not against a bill</span>'}</td><td class="num"><b>${inr(n.left, 2)}</b></td><td>${ed && n.manual && n.tally === 'not in Tally yet' ? `<button class="ghost small" data-nrm="${n.id}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="small muted">No debit or credit notes for this vendor yet.</p>'}
+      ${ed ? '<div class="actions"><button class="ghost" data-addnote>+ Add a debit / credit note</button><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>' : '<div class="actions"><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>'}
       ${ed ? '<div class="actions"><button class="ghost" data-add>+ Add a bill for this vendor</button></div>' : ''}`;
     document.body.appendChild(dl); dl.showModal();
     dl.onclick = (e) => {
       if (e.target.closest('[data-x]')) { dl.close(); dl.remove(); return; }
       const b = e.target.closest('[data-bill]'); if (b) { dl.close(); dl.remove(); billDetail(+b.dataset.bill); return; }
       if (e.target.closest('[data-add]')) { dl.close(); dl.remove(); billForm({ party: v.name, manual: true, id: null }); }
+      const rm = e.target.closest('[data-nrm]'); if (rm) { const reason = prompt('Why is this note removed?'); if (!reason) return; api('/api/bills', { action: 'note-remove', id: +rm.dataset.nrm, reason }).then(() => { dl.close(); dl.remove(); vendorLedger(key); }).catch((x) => alert(x.message)); return; }
+      if (e.target.closest('[data-addnote]')) {
+        const open = d.bills.filter((b) => b.outstanding > 1);
+        dialog(`<h2>Debit / credit note · ${esc(v.name)}</h2>
+          <div class="row"><div><label>Type</label><select name="kind"><option>Debit Note</option><option>Credit Note</option></select></div><div><label>Date of the note</label><input type="date" name="date" value="${todayIso()}" required></div></div>
+          <div class="row"><div><label>Note no. (vendor's)</label><input name="no"></div><div><label>Against bill (optional)</label><select name="billId"><option value="">Not against a bill</option>${open.map((b) => `<option value="${b.id}">${esc(b.billNo)} · ${fmtD(b.billDate)} · outstanding ${inr(b.outstanding)}</option>`).join('')}</select></div></div>
+          <div class="row4"><div><label>Amount before GST</label><input name="taxable" inputmode="decimal"></div><div><label>CGST</label><input name="cgst" inputmode="decimal"></div><div><label>SGST</label><input name="sgst" inputmode="decimal"></div><div><label>IGST</label><input name="igst" inputmode="decimal"></div></div>
+          <label>Total of the note (₹)</label><input name="amount" inputmode="decimal" required>
+          <label>Reason</label><input name="reason" maxlength="500" placeholder="e.g. short supply, rate difference, rejected material">
+          <p class="small muted">It shows in this vendor's ledger at once and goes to Tally with the next Bills for Tally file.</p>`,
+          async (x) => { await api('/api/bills', { action: 'note-save', data: { ...x, party: v.name } }); toast('Note saved.'); dl.close(); dl.remove(); vendorLedger(key); });
+        return;
+      }
+      if (e.target.closest('[data-stmt]')) {
+        const w = window.open('', '_blank'); if (!w) return alert('Allow pop-ups for the ERP to print.');
+        const rows = d.statement, dr = rows.reduce((a, r) => a + r.debit, 0), cr = rows.reduce((a, r) => a + r.credit, 0);
+        const m = (x) => (x ? inr(x, 2) : '');
+        w.document.write(`<html><head><title>${esc(v.name)} · ledger</title><style>body{font:12px Arial,sans-serif;margin:28px;color:#111}h1{font-size:18px;margin:0}p{margin:2px 0 14px;color:#444}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f2f2f2}td.n,th.n{text-align:right;white-space:nowrap}tr.t td{font-weight:bold;background:#fafafa}.k{display:flex;gap:24px;margin:8px 0 14px}.k div b{display:block;font-size:15px}</style></head><body>
+          <h1>${esc(v.name)} · vendor ledger</h1><p>${esc((document.querySelector('#proj option:checked') || {}).textContent || '')} · printed ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+          <div class="k"><div><b>${v.bills}</b>bills</div><div><b>${inr(v.billed)}</b>billed</div><div><b>${inr(v.tds)}</b>TDS</div><div><b>${inr(dr)}</b>paid + debit notes</div><div><b>${inr(cr - dr)}</b>balance we owe</div></div>
+          <table><tr><th>Date</th><th>Entry</th><th>Ref</th><th>Details</th><th class="n">Debit (paid / note)</th><th class="n">Credit (bill, net of TDS)</th><th class="n">Balance</th></tr>
+          ${rows.map((r) => `<tr><td>${fmtD(r.date)}</td><td>${esc(r.what)}</td><td>${esc(r.ref)}</td><td>${esc(r.detail || '')}</td><td class="n">${m(r.debit)}</td><td class="n">${m(r.credit)}</td><td class="n">${inr(r.balance, 2)}</td></tr>`).join('')}
+          <tr class="t"><td colspan="4">Total</td><td class="n">${inr(dr, 2)}</td><td class="n">${inr(cr, 2)}</td><td class="n">${inr(cr - dr, 2)}</td></tr></table></body></html>`);
+        w.document.close(); w.print(); return;
+      }
     };
   }
 
