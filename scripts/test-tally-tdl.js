@@ -113,6 +113,9 @@ const HD = 'HDFC Bank A/c No. 99907178678650';
       assert.match(f2.xml, /<LEDGER NAME="ERP Suspense">/); assert.ok(!/LEDGERNAME>Marketing</.test(f2.xml));
       if (keep) await db.q("update settings set value = $1 where key = 'tally-ledgers'", [keep.value]); else await db.q("delete from settings where key = 'tally-ledgers'");
       const d = await admin('/api/accounts', { action: 'tally-entries-done' }); assert.equal(d.status, 200, d.error);
+      // the page tells how many went in (25 Dec 2026: it said "true entries are now marked")
+      assert.ok(Number.isInteger(d.imported) && d.imported >= 1, 'tally-entries-done gives the count imported');
+      assert.match(require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'app.js'), 'utf8'), /\$\{r\.imported\} entr\$\{r\.imported === 1/);
       assert.ok((await db.one("select tally_at from acc_payments where ref_id = 'PO90091'")).tally_at);
       assert.ok(!(await admin('/api/accounts', { action: 'tally-entries', from: '2026-12-01', to: '2026-12-06' })).rows.some((x) => /PO9009[01]/.test(x.id)));
       assert.equal((await admin('/api/accounts', { action: 'tally-entries-done' })).status, 400);

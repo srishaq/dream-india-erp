@@ -5277,7 +5277,7 @@
         if ($('#tleYes')) $('#tleYes').onclick = async () => {
           try {
             const r = await api('/api/accounts', { action: 'tally-entries-done' });
-            $('#tleAsk').innerHTML = `<b class="good-t">✓ Done. It went through.</b> ${r.ok} entries are now marked as in Tally and will not be sent again.`;
+            $('#tleAsk').innerHTML = `<b class="good-t">✓ Done. It went through.</b> ${r.imported} entr${r.imported === 1 ? 'y is' : 'ies are'} now marked as in Tally and will not be sent again.`;
             setTimeout(() => tlEnt($('#tleF').value, $('#tleT').value), 4000);
           } catch (e) { $('#tleMsg').innerHTML = `<b class="bad-t">Not saved:</b> ${esc(e.message)}`; }
         };
