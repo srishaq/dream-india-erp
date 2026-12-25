@@ -371,6 +371,9 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(Number(rec.amount), 181112); assert.equal(rec.head, 'RMC'); assert.equal(rec.payer_name, 'TEST CONCRETE CO'); assert.equal(rec.bank, 'Yes RERA 30% (0501)'); assert.match(rec.remark, /reverses Payments Out PO90001/);
     const pay = await db.one("select returned_by, remark from acc_payments where ref_id = 'PO90001'"); assert.equal(pay.returned_by, rec.ref_id); assert.match(pay.remark, /returned unpaid on 12-Oct-2026/);
     const pdcRow = await db.one("select cheque_status, cleared_on from acc_pdc where cheque_no = '064321'"); assert.equal(pdcRow.cheque_status, 'Bounced'); assert.equal(pdcRow.cleared_on, null);
+    // greyed and left out of the totals, as a bounced receipt is (Rafi Sir, 25 Dec 2026)
+    const pr = await admin('/api/accounts?reg=payments&q=PO90001'); assert.equal(pr.amount, 0); assert.equal(pr.notReceived.n, 1);
+    const rr = await admin(`/api/accounts?reg=receipts&q=${rec.ref_id}`); assert.equal(rr.amount, 0); assert.equal(rr.notReceived.n, 1);
     const chg = await db.q("select amount from acc_payments where book = 'signature' and description like 'INWARD CHQ RETURN CHRGS%'"); assert.deepEqual(chg.map((x) => +x.amount), [500]);
     assert.ok(!r.differences.some((d) => d.what === 'Cheque return not matched to a deposit'));
     assert.ok(!r.differences.some((d) => /REJ/.test(d.description || '')), 'the returned credit is not listed as not kept');
