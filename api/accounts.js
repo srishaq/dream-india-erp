@@ -484,6 +484,21 @@ module.exports = route({
       return res.json({ ok: true, saved: n, skippedClosed: inClosed, problems: p.problems.length });
     }
     if (b.action === 'pdc-template') { need('accounts.enter'); return res.json({ name: 'PDC-format.xlsx', data: require('../lib/pdc-import').template().toString('base64') }); }
+    // TDS Tracker from Excel (lib/tds-import.js, 25 Dec 2026): preview, then add
+    if (b.action === 'tds-import-preview' || b.action === 'tds-import') {
+      need('accounts.enter');
+      const buf = Buffer.from(String(b.file || ''), 'base64');
+      if (!buf.length || buf.length > 5 * 1024 * 1024) throw fail(400, 'Choose the TDS Excel file (up to 5 MB).');
+      const TI = require('../lib/tds-import');
+      const p = await TI.plan(require('../lib/xlsx').read(buf));
+      if (b.action === 'tds-import-preview') return res.json({ summary: p.summary, already: p.already, problems: p.problems.slice(0, 30) });
+      const n = await db.tx(async (t) => {
+        const k = await TI.run(t, u.id, p);
+        await audit.record(t.q, { user: u, action: 'import-tds', entity: 'acc-tds', after: { added: k, amount: p.summary.amount, already: p.already } });
+        return k;
+      });
+      return res.json({ added: n, already: p.already, problems: p.problems.slice(0, 30), summary: p.summary });
+    }
     if (b.action === 'pdc-import-preview' || b.action === 'pdc-import') {
       need('accounts.enter');
       const buf = Buffer.from(String(b.file || ''), 'base64');

@@ -3056,7 +3056,7 @@
     }
     const R = d.reg, cols = R.cols, show = ACC_SHOW[key] ? ACC_SHOW[key].map((k) => (k === 'ref_id' ? { key: 'ref_id', label: R.idLabel, type: 'text' } : cols.find((c) => c.key === k))) : [...(R.prefix ? [{ key: 'ref_id', label: R.idLabel, type: 'text' }] : []), ...cols];
     $('#page').innerHTML = `<div class="page-head"><div><h1>${esc(R.title)}</h1><p class="muted">${esc(R.help)}</p></div>
-        ${d.can.enter ? `<div class="actions" style="margin:0">${key === 'compliance' ? '<button class="ghost" id="accYear">Add this year\'s due dates</button>' : ''}${['receipts', 'payments'].includes(key) ? '<button class="ghost" id="fixDl">Download corrections sheet</button><button class="ghost" id="fixUp">Upload corrections</button><input type="file" id="fixUpI" accept=".xlsx" hidden>' : ''}${key === 'pdc' ? '<button class="ghost" id="pdcTpl">PDC Excel format</button><button class="ghost" id="pdcUp">Upload PDC Excel</button><input type="file" id="pdcUpI" accept=".xlsx" hidden>' : ''}<button id="accNew">${['receipts', 'payments'].includes(key) && me.role !== 'admin' ? 'Add a cash entry' : 'Add a row'}</button></div>` : ''}</div>
+        ${d.can.enter ? `<div class="actions" style="margin:0">${key === 'compliance' ? '<button class="ghost" id="accYear">Add this year\'s due dates</button>' : ''}${['receipts', 'payments'].includes(key) ? '<button class="ghost" id="fixDl">Download corrections sheet</button><button class="ghost" id="fixUp">Upload corrections</button><input type="file" id="fixUpI" accept=".xlsx" hidden>' : ''}${key === 'pdc' ? '<button class="ghost" id="pdcTpl">PDC Excel format</button><button class="ghost" id="pdcUp">Upload PDC Excel</button><input type="file" id="pdcUpI" accept=".xlsx" hidden>' : ''}${key === 'tds' ? '<button class="ghost" id="tdsUp">Import from Excel</button><input type="file" id="tdsUpI" accept=".xlsx" hidden>' : ''}<button id="accNew">${['receipts', 'payments'].includes(key) && me.role !== 'admin' ? 'Add a cash entry' : 'Add a row'}</button></div>` : ''}</div>
       <div class="panel"><div class="row" style="align-items:end;gap:10px;grid-template-columns:2fr 1fr 1fr auto">
         <div><label>Search</label><input id="aq" value="${esc(state.q)}" placeholder="Any word, name, unit or reference"></div>
         ${R.cols.some((c) => c.type === 'date') ? `<div><label>From</label><input type="date" id="af" value="${esc(state.from)}"></div><div><label>To</label><input type="date" id="at" value="${esc(state.to)}"></div>` : '<div></div><div></div>'}
@@ -3317,6 +3317,18 @@
         if ($('#fixGo', dl)) $('#fixGo', dl).onclick = async (ev) => { ev.target.disabled = true; ev.target.textContent = 'Saving…';
           try { const r = await api('/api/accounts', { action: 'fix-apply', file }); dl.close(); toast(`${r.saved} rows corrected.${r.skippedClosed ? ` ${r.skippedClosed} in a closed month left out.` : ''}`, 6000); accRegister(key, { filter: '' }); }
           catch (err) { alert(err.message); ev.target.disabled = false; ev.target.textContent = 'Save these changes'; } };
+      } catch (err) { alert(err.message); }
+    }; }
+    // TDS Tracker from Excel (25 Dec 2026): the headings are read by name (Unit / Flat, TDS Amount, Paid On, Challan…)
+    if ($('#tdsUp')) { $('#tdsUp').onclick = () => $('#tdsUpI').click(); $('#tdsUpI').onchange = async (e) => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      const file = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => no(new Error('Could not read the file')); fr.readAsDataURL(f); });
+      try {
+        const p = await api('/api/accounts', { action: 'tds-import-preview', file }), s2 = p.summary;
+        const extra = `${p.already ? `\n${p.already} rows are already in the tracker and are left out.` : ''}${p.problems.length ? `\n\nNot added (${p.problems.length}):\n` + p.problems.slice(0, 12).join('\n') : ''}`;
+        if (!s2.rows) { alert('Nothing new to add.' + extra); return; }
+        if (!confirm(`${s2.rows} TDS entries to add, ${inr(s2.amount)}, for ${s2.flats} flats.${extra}\n\nAdd them?`)) return;
+        const r = await api('/api/accounts', { action: 'tds-import', file }); toast(`${r.added} TDS entries added.`, 6000); accRegister(key, { filter: '' });
       } catch (err) { alert(err.message); }
     }; }
     if ($('#pdcUp')) { $('#pdcUp').onclick = () => $('#pdcUpI').click(); $('#pdcUpI').onchange = async (e) => {

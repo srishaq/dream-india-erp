@@ -381,6 +381,16 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(again.added.receipts + again.added.payments, 0); assert.ok(!again.ownReturns);
     await db.q("delete from settings where key = 'own-cheque-returns'");
   });
+  await step('TDS Tracker imported from Excel: headings by name, a row already there not added twice, a bad flat listed (25 Dec 2026)', async () => {
+    const x = makeXlsx('TDS', [['Sr', 'Flat No', 'Customer Name', 'Date of Payment', 'TDS Amount', 'Acknowledgement No', 'Form 16B'],
+      [1, 'A-1001', 'Test Buyer One', '12/12/2026', 4000, 'ACK9001', 'Yes'], [2, 'B 2002', 'Test Buyer Two', '2026-12-14', 2500, 'ACK9002', 'No'], [3, 'XYZ', 'Bad Row', '2026-12-14', 100, 'ACK9003', ''], ['', 'Total', '', '', 6600, '', '']]);
+    const p = await admin('/api/accounts', { action: 'tds-import-preview', file: b64(x) });
+    assert.equal(p.summary.rows, 2, JSON.stringify(p)); assert.equal(p.summary.amount, 6500); assert.ok(p.problems.some((m) => /XYZ/.test(m)));
+    const r = await admin('/api/accounts', { action: 'tds-import', file: b64(x) }); assert.equal(r.added, 2);
+    const row = await db.one("select unit_no, paid_on::text as d, challan_no, form16b, ref_id from acc_tds_entries where challan_no = 'ACK9002'");
+    assert.equal(row.unit_no, 'B-2002'); assert.equal(row.d, '2026-12-14'); assert.equal(row.form16b, 'No'); assert.match(row.ref_id, /^TDS\d+/);
+    assert.equal((await admin('/api/accounts', { action: 'tds-import-preview', file: b64(x) })).already, 2, 'not twice');
+  });
   console.log(`bank auto, PDC and CA: ${n} checks passed`);
   server.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
