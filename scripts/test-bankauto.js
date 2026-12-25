@@ -391,7 +391,17 @@ let n = 0; const step = async (name, fn) => { await fn(); n++; console.log('  âœ
     assert.equal(row.unit_no, 'B-2002'); assert.equal(row.d, '2026-12-14'); assert.equal(row.form16b, 'No'); assert.match(row.ref_id, /^TDS\d+/);
     assert.equal((await admin('/api/accounts', { action: 'tds-import-preview', file: b64(x) })).already, 2, 'not twice');
     const bk = await db.one("select b.id from bookings b join units u on u.id = b.unit_id where u.unit_no = 'A-1001' and b.status = 'active' limit 1");
-    if (bk) { const d = await admin('/api/bookings?id=' + bk.id); assert.equal(Number(d.tdsTracker.amount), 4000, 'the flat page shows the TDS from the tracker'); }
+    assert.ok(bk, 'fixture has A-1001'); if (bk) { const d = await admin('/api/bookings?id=' + bk.id); assert.equal(Number(d.tdsTracker.amount), 4000, 'the flat page shows the TDS from the tracker'); }
+    // the portal's statement: no flat column, the buyer's PAN finds the flat
+    if (bk) {
+      await db.q("update buyers set pan = 'ABCPT1234Z' where id = (select buyer_id from booking_applicants where booking_id = $1 order by seq limit 1)", [bk.id]);
+      const y = makeXlsx('ATS', [['Sr. No.', 'Acknowledgement Number', 'Name of Deductor', 'PAN of Deductor', 'Transaction Date', 'Total Transaction Amount', 'Total TDS Deposited', 'TDS Certificate Number', 'Date of Deposit'],
+        [1, 'AM90000001', 'SOMEONE', 'ABCPT1234Z', '17-Mar-2026', 630000, 6300, 'HBTEST1', '20-Apr-2026'], [2, 'AM90000002', 'NOBODY KNOWN', 'ZZZPZ9999Z', '17-Mar-2026', 100000, 1000, 'HBTEST2', '20-Apr-2026']]);
+      const q = await admin('/api/accounts', { action: 'tds-import', file: b64(y) });
+      assert.equal(q.added, 1, JSON.stringify(q)); assert.ok(q.problems.some((m) => /no booking found/.test(m)));
+      const t = await db.one("select unit_no, paid_on::text as d, demand_amount, cert_no from acc_tds_entries where challan_no = 'AM90000001'");
+      assert.equal(t.unit_no, 'A-1001'); assert.equal(t.d, '2026-04-20'); assert.equal(Number(t.demand_amount), 630000); assert.equal(t.cert_no, 'HBTEST1');
+    }
   });
   console.log(`bank auto, PDC and CA: ${n} checks passed`);
   server.close(); process.exit(0);

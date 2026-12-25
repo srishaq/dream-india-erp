@@ -488,9 +488,11 @@ module.exports = route({
     if (b.action === 'tds-import-preview' || b.action === 'tds-import') {
       need('accounts.enter');
       const buf = Buffer.from(String(b.file || ''), 'base64');
-      if (!buf.length || buf.length > 5 * 1024 * 1024) throw fail(400, 'Choose the TDS Excel file (up to 5 MB).');
+      if (!buf.length || buf.length > 5 * 1024 * 1024) throw fail(400, 'Choose the TDS Excel file or the portal\'s Form 26AS PDF (up to 5 MB).');
       const TI = require('../lib/tds-import');
-      const p = await TI.plan(require('../lib/xlsx').read(buf));
+      // the portal's Annual Tax Statement (Form 26AS) comes as a PDF: read it straight (lib/tds-ats.js)
+      const isPdf = buf.subarray(0, 5).toString() === '%PDF-';
+      const p = await TI.plan(isPdf ? require('../lib/tds-ats').sheets(buf) : require('../lib/xlsx').read(buf));
       if (b.action === 'tds-import-preview') return res.json({ summary: p.summary, already: p.already, problems: p.problems.slice(0, 30) });
       const n = await db.tx(async (t) => {
         const k = await TI.run(t, u.id, p);
