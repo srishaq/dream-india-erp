@@ -420,7 +420,7 @@
     { key: 'reg-receipts', label: 'Receipts (bank)', show: () => can('accounts.view'), sub: true },
     { key: 'reg-payments', label: 'Payments Out', show: () => can('accounts.view'), sub: true },
     { key: 'reg-journals', label: 'Journals (Tally)', show: () => can('accounts.view'), sub: true },
-    { key: 'reg-notes', label: 'Debit / Credit notes', show: () => can('accounts.view'), sub: true },
+    // Debit / credit notes are kept in Bills & vendor ledger, under each vendor (Rafi Sir, 25 Dec 2026): no tab of their own
     { key: 'bills', label: 'Bills & vendor ledger', show: () => can('accounts.view'), sub: true },
     { key: 'reg-pdc', label: 'PDC', show: () => can('accounts.view'), sub: true },
     { key: 'reg-tds', label: 'TDS Tracker', show: () => can('accounts.view'), sub: true },
@@ -563,6 +563,7 @@
     if ($('#proj')) $('#proj').onchange = (e) => { if (e.target.value === 'new') { e.target.value = String(proj); newProject(); return; } proj = +e.target.value; store.set('erp_project', proj); shell(); };
     if ($('#projAdd')) $('#projAdd').onclick = newProject;
     if (page === 'reg-cancellations' && arg !== 'full' && anyOf('accounts.view', 'audit.tabs')) { try { await cancelledView(); } catch (e) { pageErr(e); } return; }
+    if (page === 'reg-notes') { location.hash = '#/bills'; return; } // notes now live under each vendor in Bills & vendor ledger
     if (/^reg-/.test(page || '') && (can('accounts.view') || (can('audit.tabs') && ['reg-recon', 'reg-cancellations'].includes(page)))) { try { await accRegister(page.slice(4)); } catch (e) { pageErr(e); } return; }
     const fn = { mkthub, help: helpPage, waiting: waitingPage, pdrawings: (id) => projDrawings(+(id || proj)), slums: (id) => window.Slums.render({ api, dialog, toast, me }, +(id || proj), location.hash.split('?')[0].split('/')[3]), pdocs: (id) => projDocs(id || proj), land: (id) => window.Land.render({ api, dialog, toast, me }, id || proj, location.hash.split('?')[0].split('/')[3]), approvals: (id) => window.Approvals.render({ api, dialog, toast, me }, id || proj), targets, opportunities: (id) => (id ? window.Feasibility.render({ api, dialog, toast, me }, null, id) : window.Feasibility.sites({ api, dialog, toast, me })), feasibility: (id) => window.Feasibility.render({ api, dialog, toast, me }, id || proj), stages: () => demands(true), home, mgmt, marketing: () => window.Marketing.render({ api, dialog, toast, me }, (/^\d+$/.test(location.hash.split('/')[2] || '') ? location.hash.split('/')[2] : null) || store.get('erp_mkt_scope') || null), telemarketing: () => window.Telemarketing.render({ api, dialog, toast, me }), ca: caPage, accdash, intercompany: icPage, collections, flats, custdocs, comms, team: teamPage, accteam: teamPage, sdr: sdrPage, cp: cpPage, cpportal: cpPortalPage, project: projectHome, crmtodo: () => dailyTodo('crm'), acctodo: () => dailyTodo('accounts'), training, projects, plans, users, audit, units, bookings, demands, receipts, ledgers, letters, followups, verify, prices, partners, balances: accBalances, bankauto: bankAuto, bookscrm: booksCrm, bills: billsPage, accreports: accReports, checks: accChecks, queries: openQueries, dues: duesPage, notices: noticesPage, changes: changesPage, reports: reportsHub, report: () => reportView(location.hash.split('/')[2]), accsetup: accSetup, import: importPage, booking: bookingPage, statement: statementPage, run: runPage, pre: prePage, parking: parkingPage };
     const key = DETAIL[page] && arg ? page : cur.key;
@@ -677,7 +678,7 @@
     'acc-refunds': ['Refunds & tenants', [['reg-cancellations', 'Cancelled flats & refunds'], ['reg-tenants', 'SRA tenants'], ['reg-rentLinks', 'Rent links']]],
     'acc-books': ['Reports, checks & set-up', [['accreports', 'Reports & Tally'], ['checks', 'Checks'], ['queries', 'Open queries'], ['bookscrm', 'Tally vs CRM'], ['accsetup', 'Banks, heads & import']]],
     'acc-bank': ['Bank', [['balances', 'Daily Bank Balance'], ['bankauto', 'Bank Auto Check'], ['reg-recon', 'Reconciling Items']]],
-    'acc-money': ['Receipts & payments', [['reg-receipts', 'Receipts (bank)'], ['reg-payments', 'Payments Out'], ['reg-journals', 'Journals (Tally)'], ['reg-notes', 'Debit / Credit notes'], ['bills', 'Bills & vendor ledger'], ['reg-pdc', 'PDC']]],
+    'acc-money': ['Receipts & payments', [['reg-receipts', 'Receipts (bank)'], ['reg-payments', 'Payments Out'], ['reg-journals', 'Journals (Tally)'], ['bills', 'Bills & vendor ledger (with debit / credit notes)'], ['reg-pdc', 'PDC']]],
     'acc-tax': ['Tax & compliance', [['reg-tds', 'TDS Tracker'], ['sdr', 'SDR challans'], ['reg-compliance', 'Compliance Calendar']]],
   };
   // a tab the login may open; a tile shows when any of its tabs does, and opens the first of them
@@ -4465,13 +4466,15 @@
     const amt = (v) => (Math.abs(v) < 0.5 ? '—' : inr(v));
     const stPill = (s) => `<span class="pill ${s === 'Settled' ? 'good' : s === 'Not paid' ? 'bad' : s === 'Part paid' ? 'warn' : 'grey'}">${esc(s)}</span>`;
     $('#page').innerHTML = `<div class="page-head"><div><h1>Bills & vendor ledger</h1><p class="muted">Every vendor bill (from Tally, and bills added here) with the payments made against it, the debit / credit notes adjusted, and what is still outstanding. Outstanding = total − TDS − payments − notes.</p></div>
-      <div class="actions">${ed ? '<button id="blAdd">+ Add a bill</button><button class="ghost" id="blNote">+ Add a debit note</button><button class="ghost" id="blMatch">Link payments to bills</button>' : ''}</div></div>
+      <div class="actions">${ed ? '<button id="blAdd">+ Add a bill</button><button class="ghost" id="blMatch">Link payments to bills</button>' : ''}</div></div>
       <div class="panel"><div class="kpis">${kpi(String(T.bills), 'bills')}${kpi(inr(T.total), 'billed (with GST)')}${kpi(inr(T.tds), 'TDS deducted')}${kpi(inr(T.paid), 'paid against bills')}${kpi(inr(T.notes), 'debit / credit notes')}${kpi(inr(T.outstanding), 'outstanding', T.outstanding > 0 ? 'warn' : '')}</div></div>
       <div class="chips" style="margin:10px 0">${tabs.map(([k, l]) => `<button class="chip ${k === tab ? 'on' : ''}" data-bt="${k}">${esc(l)}</button>`).join('')}</div>
-      <div id="blBody"></div>`;
+      <div id="blBody"></div><div id="blOrphan"></div>`;
+    // notes whose vendor has no bill here would show under no vendor: listed so none is lost (25 Dec 2026)
+    api('/api/bills?notes=1').then((n) => { const o = n.notes.filter((x) => !x.vendorBills); if (!o.length || !$('#blOrphan')) return;
+      $('#blOrphan').innerHTML = `<div class="panel"><details><summary class="small">${o.length} debit / credit note${o.length === 1 ? '' : 's'} from vendors with no bill here yet</summary><div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Vendor</th><th class="num">Amount</th><th>Narration</th></tr>${o.map((x) => `<tr><td>${esc(x.type)} ${esc(x.no || x.ref)}</td><td>${fmtD(x.date)}</td><td>${esc(x.party)}</td><td class="num">${inr(x.amount, 2)}</td><td class="small">${esc((x.narration || '').slice(0, 100))}</td></tr>`).join('')}</table></div></details></div>`; }).catch(() => {});
     document.querySelectorAll('[data-bt]').forEach((b) => (b.onclick = () => { store.set('erp_bills_tab', b.dataset.bt); billsPage(); }));
     if ($('#blAdd')) $('#blAdd').onclick = () => billForm(null);
-    if ($('#blNote')) $('#blNote').onclick = () => noteForm(d.bills, null, billsPage);
     if ($('#blMatch')) $('#blMatch').onclick = async () => { const r = await api('/api/bills', { action: 'match' }); toast(`${r.linked} payment${r.linked === 1 ? '' : 's'} and notes linked (${r.byTally} by Tally voucher, ${r.byNo} by bill no., ${r.byNote} debit notes).`); billsPage(); };
     const body = $('#blBody');
     if (tab === 'bills') {
@@ -4594,7 +4597,7 @@
       <h3>Debit / credit notes <span class="small muted">(from Tally, and entered here)</span></h3>
       ${d.allNotes.length ? `<div class="table-wrap"><table><tr><th>Note</th><th>Date</th><th>Note no.</th><th>Reason / narration</th><th class="num">Amount</th><th>Set against</th><th class="num">Not adjusted</th><th></th></tr>${d.allNotes.map((n) => `<tr><td>${esc(n.type)}<br><span class="small muted">${esc(n.ref)}${n.manual ? ' · ' + esc(n.tally) : ''}</span></td><td>${fmtD(n.date)}</td><td>${esc(n.no || '')}</td><td class="small">${esc((n.narration || '').slice(0, 120))}</td><td class="num">${inr(n.amount, 2)}</td>
         <td class="small">${n.against.length ? n.against.map((a) => `bill ${esc(a.bill)} ${inr(a.amount)}`).join('<br>') : '<span class="muted">not against a bill</span>'}</td><td class="num"><b>${inr(n.left, 2)}</b></td><td>${ed && n.left > 1 && /^debit/i.test(n.type) && d.bills.some((b) => b.outstanding > 1) ? `<div style="display:flex;gap:4px;flex-wrap:wrap"><select data-nbill="${esc(n.ref)}" style="max-width:190px">${d.bills.filter((b) => b.outstanding > 1).map((b) => `<option value="${b.id}">${esc(b.billNo)} · ${inr(b.outstanding)} due</option>`).join('')}</select><input data-namt="${esc(n.ref)}" value="${n.left}" style="width:100px"><button class="small" data-nset="${esc(n.ref)}">Settle</button></div>` : ''}${ed && n.manual ? ` <button class="ghost small" data-nrm="${n.id}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="small muted">No debit or credit notes for this vendor yet.</p>'}
-      ${ed ? '<div class="actions"><button class="ghost" data-addnote>+ Add a debit / credit note</button><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>' : '<div class="actions"><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>'}
+      ${ed ? '<div class="actions"><button class="ghost" data-addnote="Debit Note">+ Add a debit note</button><button class="ghost" data-addnote="Credit Note">+ Add a credit note</button><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>' : '<div class="actions"><button class="ghost" data-stmt>Download the ledger (PDF)</button></div>'}
       ${ed ? '<div class="actions"><button class="ghost" data-add>+ Add a bill for this vendor</button></div>' : ''}`;
     document.body.appendChild(dl); dl.showModal();
     dl.onclick = (e) => {
@@ -4605,10 +4608,11 @@
       if (ns) { const ref = ns.dataset.nset, billId = +dl.querySelector(`[data-nbill="${ref}"]`).value, amount = dl.querySelector(`[data-namt="${ref}"]`).value;
         api('/api/bills', { action: 'link', billId, noteRef: ref, amount }).then(() => { toast('Settled against the bill.'); dl.close(); dl.remove(); vendorLedger(key); }).catch((x) => alert(x.message)); return; }
       const rm = e.target.closest('[data-nrm]'); if (rm) { const reason = prompt('Why is this note removed?'); if (!reason) return; api('/api/bills', { action: 'note-remove', id: +rm.dataset.nrm, reason }).then(() => { dl.close(); dl.remove(); vendorLedger(key); }).catch((x) => alert(x.message)); return; }
-      if (e.target.closest('[data-addnote]')) {
-        const open = d.bills.filter((b) => b.outstanding > 1);
-        dialog(`<h2>Debit / credit note · ${esc(v.name)}</h2>
-          <div class="row"><div><label>Type</label><select name="kind"><option>Debit Note</option><option>Credit Note</option></select></div><div><label>Date of the note</label><input type="date" name="date" value="${todayIso()}" required></div></div>
+      const an = e.target.closest('[data-addnote]');
+      if (an) {
+        const kind = an.dataset.addnote, open = d.bills.filter((b) => b.outstanding > 1);
+        dialog(`<h2>${esc(kind)} · ${esc(v.name)}</h2><input type="hidden" name="kind" value="${esc(kind)}">
+          <div class="row"><div><label>Date of the note</label><input type="date" name="date" value="${todayIso()}" required></div></div>
           <div class="row"><div><label>Note no. (vendor's)</label><input name="no"></div><div><label>Against bill (optional)</label><select name="billId"><option value="">Not against a bill</option>${open.map((b) => `<option value="${b.id}">${esc(b.billNo)} · ${fmtD(b.billDate)} · outstanding ${inr(b.outstanding)}</option>`).join('')}</select></div></div>
           <div class="row4"><div><label>Amount before GST</label><input name="taxable" inputmode="decimal"></div><div><label>CGST</label><input name="cgst" inputmode="decimal"></div><div><label>SGST</label><input name="sgst" inputmode="decimal"></div><div><label>IGST</label><input name="igst" inputmode="decimal"></div></div>
           <label>Total of the note (₹)</label><input name="amount" inputmode="decimal" required>
